@@ -9,7 +9,7 @@ const eslintConfig = defineConfig([
     // QR codes are small inline SVG data URLs generated on the server; next/image adds nothing for them.
     rules: { "@next/next/no-img-element": "off" },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
+  globalIgnores([".next/**", "out/**", "build/**", ".open-next/**", ".wrangler/**", "next-env.d.ts", "cloudflare-env.d.ts"]),
 ]);
 
 export default eslintConfig;

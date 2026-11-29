@@ -54,7 +54,9 @@ The first request creates an embedded Postgres (PGlite) database in `./.data/pgl
 |---|---|
 | `pnpm dev` / `pnpm build` / `pnpm start` | Next.js 16 with webpack |
 | `pnpm typecheck && pnpm lint && pnpm test && pnpm build` | Quality gates (CI runs the same) |
-| `pnpm db:seed` | Reset the demo institute in the dev database |
+| `pnpm db:seed` | Seed the demo institute if it is missing (safe to run twice); `pnpm db:seed --reset` recreates it |
+| `pnpm db:migrate` | Apply the committed SQL migrations to `DATABASE_URL` |
+| `pnpm cf:build` / `pnpm cf:preview` | Build (and preview locally) the Cloudflare Workers bundle |
 | `pnpm db:generate` | Generate a SQL migration after changing `src/server/db/schema.ts` |
 | `pnpm exec astryx doctor --built .next` | Astryx design-system checks |
 
@@ -94,6 +96,30 @@ Sign in at `/login`. The OTP is shown on screen (demo mode).
 | Owner dashboard and printable QR sheet | Built |
 | Excel import, offline staff app, SMS fallback, Razorpay webhooks, AutoPay | Planned |
 | Homework/notes, teacher payouts, Hindi and regional languages, multi-branch | Planned |
+
+## Deploy (Cloudflare Workers)
+
+Production runs on Cloudflare Workers through [OpenNext](https://opennext.js.org/cloudflare) at `https://classnest.craftlayer.store`. Config: `wrangler.jsonc` and `open-next.config.ts`. Nothing is deployed from CI.
+
+| Kind | Name | Notes |
+|---|---|---|
+| Binding | `HYPERDRIVE` | Hyperdrive config in front of the Postgres database. Replace `REPLACE_WITH_HYPERDRIVE_ID` in `wrangler.jsonc` |
+| Binding | `ASSETS` | Static assets from `.open-next/assets` |
+| Binding | `WORKER_SELF_REFERENCE` | Service binding to this Worker (OpenNext) |
+| Var | `APP_URL` | `https://classnest.craftlayer.store`; QR codes and parent links are built from it |
+| Secret | `SESSION_SECRET` | 32+ random characters; signs session cookies |
+| Secret | `CRON_SECRET` | Bearer token for `POST /api/cron` (absence alerts, fee reminders) |
+| Optional var | `DEMO_OTP` | `1` shows the sign-in OTP on screen (demo); off by default in production |
+
+ClassNest stores no uploads, so there is no R2 binding. On Workers each request opens its own `pg` client over Hyperdrive; PGlite is swapped out of the Worker build (`next.config.ts`). The Worker does not migrate or seed, so before the first deploy:
+
+```bash
+DATABASE_URL=postgres://... pnpm db:migrate
+DATABASE_URL=postgres://... pnpm db:seed
+pnpm cf:deploy   # opennextjs-cloudflare build && deploy
+```
+
+Call `POST /api/cron` with `Authorization: Bearer $CRON_SECRET` every few minutes from a scheduler for background jobs. After editing `wrangler.jsonc`, run `pnpm cf-typegen` to refresh `cloudflare-env.d.ts`.
 
 ## Children's data
 

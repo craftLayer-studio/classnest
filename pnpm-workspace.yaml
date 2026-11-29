@@ -3,4 +3,5 @@ allowBuilds:
   unrs-resolver: false
   "@astryxdesign/core": false
   esbuild: false
+  workerd: true
   "@astryxdesign/cli": false

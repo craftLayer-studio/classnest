@@ -80,7 +80,7 @@ MVP web app: Next.js 16 (App Router, webpack), React 19, TypeScript strict, Astr
 | Path | What lives there |
 |---|---|
 | `src/domain/` | Pure business rules, no React/Next/IO: money (paise), IST time, phone (E.164), schedule and clash detection, attendance, fees (instalments, reminders, GST, defaulters, refunds), marks (rank, grade), enquiry pipeline, consent purposes, message templates. Unit tests sit next to each file. |
-| `src/server/db/` | `schema.ts` (every business table has `org_id`), `client.ts` (driver selection, migrations, auto-seed), `migrations/` (drizzle-kit SQL, committed), `seed-cli.ts`. |
+| `src/server/db/` | `schema.ts` (every business table has `org_id`), `client.ts` (driver selection: Hyperdrive per request on Workers, `DATABASE_URL` or PGlite on Node; migrations and auto-seed on Node only), `pglite.ts` (dev/test DB; swapped for `pglite.workers.ts` in the Cloudflare build), `postgres.ts`, `migrations/` (drizzle-kit SQL, committed), `migrate-cli.ts`, `seed-cli.ts`. |
 | `src/server/store/` | Use cases and data access. Every function takes a `Ctx` (db, orgId from the signed session, user, role, clock, base URL) or a public token, filters by `org_id`, checks roles with `requireRole`, and throws `StoreError(status, message)` for user-facing errors. |
 | `src/server/adapters/` | Integration seams: `messaging.ts` (simulated WhatsApp writes to `outbox`), `payments.ts` (UPI intent links). |
 | `src/server/` | `http.ts` (handle, body parsing, validators), `session.ts` (HMAC-signed httpOnly cookie), `context.ts` (page/API context), `rate-limit.ts`, `qr.ts`, `seed.ts` (fictional demo institute). |
@@ -90,7 +90,7 @@ MVP web app: Next.js 16 (App Router, webpack), React 19, TypeScript strict, Astr
 
 ### Commands
 
-`pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm db:generate`, `pnpm db:seed`, `pnpm exec astryx doctor --built .next`. Before pushing: `pnpm typecheck && pnpm lint && pnpm test && pnpm build` and astryx doctor must pass. Dev servers for checks use a free port in 3101–3199 and must be stopped afterwards.
+`pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm db:generate`, `pnpm db:migrate`, `pnpm db:seed`, `pnpm exec astryx doctor --built .next`, `pnpm cf:build` (Cloudflare Workers bundle via OpenNext; see README "Deploy"), `pnpm cf-typegen`. Before pushing: `pnpm typecheck && pnpm lint && pnpm test && pnpm build` and astryx doctor must pass. Dev servers for checks use a free port in 3101–3199 and must be stopped afterwards.
 
 ### Rules
 
@@ -99,6 +99,7 @@ MVP web app: Next.js 16 (App Router, webpack), React 19, TypeScript strict, Astr
 - Roles are enforced in the store (`owner`, `staff`, `teacher`), not only in the UI.
 - Phones are E.164 (`+91…`) via `normalizeIndianPhone`.
 - Students are minors by default. Keep the student record minimal (no DOB, address, photo or student phone). Messages go only to guardians or enquirers, utility messages need `service_updates` consent, offers need `marketing` consent. Consent is append-only in `consent_records`. No ads, analytics or behavioural tracking.
+- Cloudflare Workers: no filesystem writes or long-lived timers at runtime, never share a DB client across requests, keep PGlite out of the Worker bundle. Never deploy or create Cloudflare resources from an agent run.
 - Integrations stay behind adapters with a simulated default. No real keys, paid services or third-party network calls.
 - Public tokens and card codes are random (`newToken`, `newCardCode`), never sequential ids. Public endpoints are rate-limited.
 - Schema change: edit `schema.ts`, run `pnpm db:generate`, commit the migration.

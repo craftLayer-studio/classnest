@@ -1,49 +1,38 @@
-import { mkdirSync } from "node:fs";
-import path from "node:path";
-import { PGlite } from "@electric-sql/pglite";
-import { drizzle as drizzlePglite, type PgliteDatabase } from "drizzle-orm/pglite";
-import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
-import * as schema from "./schema";
+import type { Db } from "./types";
 
-/**
- * One Drizzle type for both drivers. PGlite (file in dev, memory in tests) and node-postgres share the
- * same query builder API; we type against the PGlite flavour.
- */
-export type Db = PgliteDatabase<typeof schema>;
+export type { Db } from "./types";
 
-const MIGRATIONS = path.join(process.cwd(), "src/server/db/migrations");
-
-/** In-memory PGlite with migrations applied. Used by tests. */
-export async function createMemoryDb(): Promise<Db> {
-  const client = new PGlite();
-  const db = drizzlePglite(client, { schema });
-  await migratePglite(db, { migrationsFolder: MIGRATIONS });
-  return db;
+/** True inside the Cloudflare Workers runtime (workerd). */
+export function isWorkers(): boolean {
+  return typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
 }
 
 async function createAppDb(): Promise<Db> {
   const url = process.env.DATABASE_URL;
   if (url) {
-    const { Pool } = await import("pg");
-    const { drizzle } = await import("drizzle-orm/node-postgres");
-    const { migrate } = await import("drizzle-orm/node-postgres/migrator");
-    const pool = new Pool({ connectionString: url, max: 5 });
-    const db = drizzle(pool, { schema });
-    await migrate(db, { migrationsFolder: MIGRATIONS });
-    return db as unknown as Db;
+    const { createNodePgDb } = await import("./postgres");
+    return (await createNodePgDb(url, { migrate: true })).db;
   }
-  const dir = process.env.PGLITE_DIR ?? path.join(process.cwd(), ".data/pglite");
-  mkdirSync(dir, { recursive: true });
-  const client = new PGlite(dir);
-  const db = drizzlePglite(client, { schema });
-  await migratePglite(db, { migrationsFolder: MIGRATIONS });
-  return db;
+  const { createFileDb } = await import("./pglite");
+  return createFileDb();
 }
 
 const globalForDb = globalThis as unknown as { classnestDb?: Promise<Db> };
 
-/** Shared app database. Migrates on first use and seeds the demo institute when the database is empty. */
-export function getDb(): Promise<Db> {
+/**
+ * App database.
+ * - Cloudflare Workers: a new node-postgres client per call over the HYPERDRIVE binding (never shared
+ *   across requests). Call it once per request.
+ * - Node: one shared database (DATABASE_URL via `pg`, else the PGlite file DB) that migrates on first
+ *   use and seeds the demo institute when empty.
+ */
+export async function getDb(): Promise<Db> {
+  if (isWorkers()) {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const { env } = await getCloudflareContext({ async: true });
+    const { createRequestPgDb } = await import("./postgres");
+    return createRequestPgDb(env.HYPERDRIVE.connectionString);
+  }
   if (!globalForDb.classnestDb) {
     globalForDb.classnestDb = (async () => {
       const db = await createAppDb();

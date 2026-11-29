@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "classnest",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "binding": "ASSETS", "directory": ".open-next/assets" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "classnest" }],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "REPLACE_WITH_HYPERDRIVE_ID",
+      "localConnectionString": "postgres://postgres:postgres@localhost:5432/classnest"
+    }
+  ],
+  "routes": [{ "pattern": "classnest.craftlayer.store", "custom_domain": true }],
+  "vars": { "APP_URL": "https://classnest.craftlayer.store" },
+  // Secrets (set with `wrangler secret put`, never committed): SESSION_SECRET, CRON_SECRET.
+  "observability": { "enabled": true }
+}
