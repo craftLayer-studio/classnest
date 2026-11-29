@@ -9,7 +9,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "REPLACE_WITH_HYPERDRIVE_ID",
+      "id": "e3788abe90564cfd9af7cadc6261c171",
       "localConnectionString": "postgres://postgres:postgres@localhost:5432/classnest"
     }
   ],
