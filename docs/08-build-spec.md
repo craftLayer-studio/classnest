@@ -6,6 +6,7 @@
 > |---|---|---|
 > | 1. Import students and opening dues | On branch `next`, needs migration 0001. `.xlsx` files are not read yet | `0001_student_import.sql` |
 > | 2. WhatsApp by hand: the send list | On branch `next`, needs migration 0002. A Hindi speaker must approve the Hindi texts first | `0002_send_list.sql` |
+> | 4. Receipts nobody can hide | On branch `next`, needs migration 0003. A chartered accountant must approve the GST wording first. Refunds for leavers wait for feature 6 | `0003_receipts.sql` |
 
 This file turns [07-deep-research.md](07-deep-research.md) into work. "What the code does" was read from the source on 2026-12-29, not from the README. Numbers marked **(estimate)** are our choice and can change after pilots.
 
@@ -50,13 +51,13 @@ Limits of this:
 - Marks written by the old timer also have the source `auto`. They cannot be told apart from confirmed ones.
 - A batch without a teacher is visible to the owner and front desk only. A substitute cannot be named, so front desk marks that class.
 
-**How an erased student is stored.** With no payments the row is deleted. With payments the row stays with the status `left`, which nothing else sets today, and every staff list filters it out. Kept: payments, the instalments they paid, student name and class, guardian name and phone, and the consent ledger. Deleted: attendance, marks, enrolments, consent links and instalments with nothing paid. The card code and parent link are replaced, and an enquiry linked to the student loses its names, phone and note.
+**How an erased student is stored.** With no payments the row is deleted. With payments the row stays with the status `left`, which nothing else sets today, and every staff list filters it out. Kept: payments, the instalments they paid, student name and class, guardian name and phone, and the consent ledger. Deleted: attendance, marks, enrolments, consent links, "I have paid" claims and instalments with nothing paid. The card code and parent link are replaced, and an enquiry linked to the student loses its names, phone and note.
 
 - When feature 6 adds `erased_at`, set it on every row that has the status `left` at that moment. After that `left` can mean a normal leaver.
-- Change the foreign key `payments.student_id` from cascade to restrict in the next migration.
+- Change the foreign key `payments.student_id` from cascade to restrict. Migration 0003 leaves it alone, because it only adds things. Until then nobody may delete a student with SQL.
 - Texts in `outbox` that name the child are replaced by "Erased" (since the send list). Older rows have no student id; they are found by the guardian's number and the full name of the child.
 - A guardian who opted in to offers is still on the offer list after erasure, and the old parent link can no longer be used to opt out. Decide this in feature 6.
-- Staff find an erased student's receipt under Recent payments (the last 20) or by its link.
+- Staff find an erased student's receipt under Fees, Payments (the last 50) or by its link.
 - The consent notice says data is "deleted on request". A lawyer must approve new wording that names the receipts before the notice version changes.
 
 ## Build next
@@ -178,6 +179,20 @@ Moves retention and revenue. **Story:** as an owner, I know every rupee taken to
 4. A second payment with the same UPI reference is refused.
 5. A staff user cannot void or refund (403).
 6. A pending claim leaves the dues total unchanged. Accepting it creates one receipt.
+
+**Built, and decided on the way**
+
+- **No backfill.** Old payments are not touched. They have no tax mode, so the receipt reads the GST amount that was saved with them: none stays none, also after a GSTIN is added.
+- A receipt also keeps the name, address and GSTIN of the institute. An institute that never chose a GST type counts as `regular_18` with a GSTIN and as `none` without. `none` together with a GSTIN is refused, and so is `regular_18` or `composition` without one.
+- "Record payment" sends a key for the form, so a second tap or a retry after a lost connection returns the first receipt.
+- A UPI reference is compared without spaces, dashes and capitals.
+- The first cash count covers one day. Every later one covers all days since the last, so no day is left out. The last 7 days can be chosen.
+- After today is closed, no payment can be recorded until tomorrow. A closed day cannot be opened again and a count cannot be changed.
+- The count is refused when a receipt was added or cancelled after the sheet was shown. The new amounts then appear.
+- A cancelled receipt counts as a typing mistake: its money never came and is not in the expected cash. With a refund it counts as money that came and went back.
+- A refund needs a cancelled receipt, is recorded once, dated today, and is not more than the receipt.
+- A claim needs an amount up to the open dues and a UPI reference. A student can have 3 claims waiting (estimate). Recording a payment with the same reference on the student page also settles the claim. The parent sees waiting and rejected claims for 30 days.
+- Cancelling takes the receipt message and any waiting fee reminder of the family off the send list. A message already sent stays sent, and its link shows "Cancelled". No message about the cancelling is prepared, so staff must tell the parent.
 
 ### 5. Fee plans for real centres and schools
 Moves revenue and activation. **Story:** as an owner, I set admission, tuition and exam fees once, give the second child a discount, and waive one month with a note.
