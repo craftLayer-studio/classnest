@@ -4,7 +4,7 @@ import { absenceAlert, feeReminder } from "./messages";
 describe("message templates", () => {
   it("renders an absence alert", () => {
     expect(absenceAlert({ student: "Aarav", batch: "Class 10 Physics", startMin: 1020, institute: "Demo Academy", date: "2026-11-25" })).toBe(
-      "Demo Academy: Aarav was marked absent for Class 10 Physics (5:00 pm) on 25 Nov 2026. Reply 1 if you know, 2 for a call from the institute.",
+      "Demo Academy: Aarav was marked absent for Class 10 Physics (5:00 pm) on 25 Nov 2026. Please call us if this is a mistake.",
     );
   });
 

@@ -28,8 +28,9 @@ export const TEMPLATE_CATEGORY: Record<TemplateName, MessageCategory> = {
   staff_otp: "utility",
 };
 
+/** Asks for a call, not a reply: nothing reads replies to these messages. */
 export function absenceAlert(p: { student: string; batch: string; startMin: number; institute: string; date: DateKey }): string {
-  return `${p.institute}: ${p.student} was marked absent for ${p.batch} (${formatClock(p.startMin)}) on ${formatDate(p.date)}. Reply 1 if you know, 2 for a call from the institute.`;
+  return `${p.institute}: ${p.student} was marked absent for ${p.batch} (${formatClock(p.startMin)}) on ${formatDate(p.date)}. Please call us if this is a mistake.`;
 }
 
 export function arrivalAlert(p: { student: string; batch: string; institute: string; time: string }): string {
