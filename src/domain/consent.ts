@@ -8,10 +8,11 @@
 export const CONSENT_PURPOSES = ["child_data", "service_updates", "marketing"] as const;
 export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
 
-export const NOTICE_VERSION = "2026-11-v1";
+/** Changes with every change of the notice text, so each consent row says what the parent has read. */
+export const NOTICE_VERSION = "2026-12-v2";
 
 export const PURPOSE_LABEL: Record<ConsentPurpose, string> = {
-  child_data: "Keep my child's class record (name, class, batch, attendance, marks, fees)",
+  child_data: "Keep my child's class record (name, class, batch, admission number, joining date, attendance, marks, fees)",
   service_updates: "Send me WhatsApp updates about attendance, fees, receipts and report cards",
   marketing: "Send me offers and admission news (optional)",
 };
