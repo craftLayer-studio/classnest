@@ -97,6 +97,10 @@ MVP web app: Next.js 16 (App Router, webpack), React 19, TypeScript strict, Astr
 - Money is integer paise; never floats. Dates are IST `YYYY-MM-DD` keys; instants are UTC `timestamptz`.
 - Every query filters by `org_id`; the org always comes from the session or a public token, never from the request body.
 - Roles are enforced in the store (`owner`, `staff`, `teacher`), not only in the UI.
+- A teacher works only with batches where `batches.teacher_id` is their own user. Use `batchScope`, `visibleBatches` or `getBatch` from `store/batches.ts` for every batch, test and mark a teacher can reach.
+- Nobody becomes absent by a timer, a job or by opening a page. `closeRegister` is the only code that marks an unmarked student absent or prepares an absence message, and only for names the person confirmed. There is no stored "closed" flag yet: `registerSummary` reads the state from the marks (limits in [docs/08](docs/08-build-spec.md#interim-behaviour-without-a-schema-change)).
+- Never delete a `students` row that has payments: `payments.student_id` cascades. Go through `deleteStudent`, which keeps the row with status `left`, and put `notErased` in every query that lists students or dues.
+- Screens say a message is "prepared" or "simulated", never "sent" or "delivered", while the messaging adapter is the simulated one.
 - Phones are E.164 (`+91…`) via `normalizeIndianPhone`.
 - Students are minors by default. Keep the student record minimal (no DOB, address, photo or student phone). Messages go only to guardians or enquirers, utility messages need `service_updates` consent, offers need `marketing` consent. Consent is append-only in `consent_records`. No ads, analytics or behavioural tracking.
 - Cloudflare Workers: no filesystem writes or long-lived timers at runtime, never share a DB client across requests, keep PGlite out of the Worker bundle. Never deploy or create Cloudflare resources from an agent run.

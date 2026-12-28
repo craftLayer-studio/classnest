@@ -11,9 +11,9 @@ This file turns [07-deep-research.md](07-deep-research.md) into work. "What the 
 | # | Need | Evidence in 07 | What the code does today | Gap | Priority |
 |---|---|---|---|---|---|
 | 1 | Bring in 150 students in minutes | [The first hour](07-deep-research.md#the-first-hour) | One form, one student (`src/server/store/students.ts`, `src/components/app/AdmitForm.tsx`) | No import, no opening dues | Must |
-| 2 | Messages that really reach parents | [What owners say](07-deep-research.md#what-owners-say) | Rows are written to `outbox` as `simulated` (`src/server/adapters/messaging.ts`). No `wa.me` link exists. The absence text says "Reply 1 ... 2" but nothing reads replies (`src/domain/messages.ts`) | Nothing leaves the app | Must |
-| 3 | No false absence alerts | [What we learned](07-deep-research.md#what-we-learned-in-ten-lines), line 7 | `absenceSweep` marks every unmarked student absent 15 minutes after start and alerts parents. It runs from cron and when the attendance page opens (`src/server/store/attendance.ts`, `src/app/app/attendance/page.tsx`) | No holiday, cancelled class, human check, late or leave status, or correction of a past day | Must |
-| 4 | Receipts that cannot vanish | [Where money leaks](07-deep-research.md#where-money-leaks) | `deleteStudent` cascades to `payments`. No void, no day close, no refund (`src/server/store/fees.ts`) | Tax records can be lost. Mistakes cannot be fixed | Must |
+| 2 | Messages that really reach parents | [What owners say](07-deep-research.md#what-owners-say) | Rows are written to `outbox` as `simulated` (`src/server/adapters/messaging.ts`). No `wa.me` link exists. Screens say "prepared", not "sent". The absence text no longer asks for a reply (`src/domain/messages.ts`) | Nothing leaves the app | Must |
+| 3 | No false absence alerts | [What we learned](07-deep-research.md#what-we-learned-in-ten-lines), line 7 | A person closes the register and confirms the names (`closeRegister` in `src/server/store/attendance.ts`). See [interim behaviour](#interim-behaviour-without-a-schema-change) | No stored register state, holiday, cancelled class, late or leave status, or correction of a past day | Must |
+| 4 | Receipts that cannot vanish | [Where money leaks](07-deep-research.md#where-money-leaks) | `deleteStudent` keeps payments and receipts (`src/server/store/students.ts`). The database cascade from `students` to `payments` is still there. No void, no day close, no refund (`src/server/store/fees.ts`) | Mistakes cannot be fixed. A direct SQL delete can still lose tax records | Must |
 | 5 | Right tax on the receipt | [GST](07-deep-research.md#gst) | 18% whenever a GSTIN is set. `getReceipt` recalculates tax from today's settings, so an old receipt can change | No exempt or composition mode, no snapshot | Must |
 | 6 | Parent says "I have paid" | [Where money leaks](07-deep-research.md#where-money-leaks) | The parent page has a UPI link only (`src/components/public/ParentPage.tsx`) | Staff must search bank messages | Should |
 | 7 | Fees by month, quarter or half-year, with heads | [School rules](07-deep-research.md#school-rules) | One fee per course, monthly steps only. `everyMonths` exists in `src/domain/fees.ts` but `admitStudent` never passes it | No heads, frequency, sibling discount or waiver | Must |
@@ -22,10 +22,36 @@ This file turns [07-deep-research.md](07-deep-research.md) into work. "What the 
 | 10 | Student leaves, with refund in ten days | [Coaching-centre laws](07-deep-research.md#coaching-centre-laws) | `left` is never set. `proRataRefund` works by whole months and is never called | No leaving flow | Must |
 | 11 | Class, section, year, promotion | [Coaching or schools](07-deep-research.md#coaching-or-schools) | `grade` is free text. No academic year | Not usable by a school in April | Should |
 | 12 | Term report with several subjects | [Coaching or schools](07-deep-research.md#coaching-or-schools) | One test, one subject. Rank and average always shown to parents (`src/server/store/tests.ts`) | No term card. Rank cannot be switched off | Should |
-| 13 | Entrance QR not misused, teacher sees own batches | Our reading of the code | Static QR plus a card code works from anywhere (`selfCheckIn`). `todayBoard` returns every batch to every teacher | Proxy attendance, no scoping | Should |
+| 13 | Entrance QR not misused, teacher sees own batches | Our reading of the code | Static QR plus a card code works from anywhere (`selfCheckIn`). A teacher sees and marks only their own batches, tests and marks (`batchScope` in `src/server/store/batches.ts`) | Proxy attendance, no substitute teacher | Should |
 | 14 | Hindi messages | [docs/06](06-go-to-market-and-onboarding.md) promises them | English only | Templates missing | Should |
 | 15 | Enquiry follow-up date | [A day in the business](07-deep-research.md#a-day-in-the-business) | Stage and note only (`src/server/store/enquiries.ts`) | No date, no "today" list | Later |
 | 16 | State compliance pack | [Coaching-centre laws](07-deep-research.md#coaching-centre-laws) | None | Prospectus page, registers | Later |
+
+## Interim behaviour without a schema change
+
+Some live defects were fixed on 2026-12-29 without touching the database. The features below replace these stopgaps.
+
+**How a closed register is recognised.** There is no `class_sessions` table yet, so the state is read from the marks of one batch and day (`registerSummary` in `src/domain/attendance.ts`). A register is closed when every active student in the batch has a mark and every absence has the source `auto`. Closing the register is the only thing that writes `auto`. An absence tapped by hand has the source `staff` and keeps the register open until someone closes it.
+
+Limits of this:
+
+- Who closed the register, and when, is not stored. Only the time of each absence is.
+- A register where everyone was scanned or tapped present counts as closed although nobody pressed the button. No message depends on it.
+- A student who joins the batch or gets consent later the same day opens the register again. So does an absence tapped after closing. Closing it again shows only the names that are new.
+- "No class today" cannot be saved. The register stays "Not closed yet" until midnight, with no marks and no messages.
+- Only today's register can be closed. A register left open has no absences for that day, so the attendance percentage of those students is too high. Today's figure on the owner dashboard counts closed registers only.
+- Marks written by the old timer also have the source `auto`. They cannot be told apart from confirmed ones.
+- A batch without a teacher is visible to the owner and front desk only. A substitute cannot be named, so front desk marks that class.
+- The absence text has no phone number, because `orgs.phone` does not exist yet.
+
+**How an erased student is stored.** With no payments the row is deleted. With payments the row stays with the status `left`, which nothing else sets today, and every staff list filters it out. Kept: payments, the instalments they paid, student name and class, guardian name and phone, and the consent ledger. Deleted: attendance, marks, enrolments, consent links and instalments with nothing paid. The card code and parent link are replaced, and an enquiry linked to the student loses its names, phone and note.
+
+- When feature 6 adds `erased_at`, set it on every row that has the status `left` at that moment. After that `left` can mean a normal leaver.
+- Change the foreign key `payments.student_id` from cascade to restrict in the next migration.
+- Texts already in `outbox` keep the child's name. They have no student id, so they cannot be found safely.
+- A guardian who opted in to offers is still on the offer list after erasure, and the old parent link can no longer be used to opt out. Decide this in feature 6.
+- Staff find an erased student's receipt under Recent payments (the last 20) or by its link.
+- The consent notice says data is "deleted on request". A lawyer must approve new wording that names the receipts before the notice version changes.
 
 ## Build next
 

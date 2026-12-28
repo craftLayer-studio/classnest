@@ -33,8 +33,8 @@ Not ICP for MVP: large chains with 10+ branches, schools, pure online creators, 
 ### Daily attendance (core loop)
 
 1. Student scans the entrance QR with their phone, or the teacher taps "present" on the batch list in the staff app.
-2. 15 minutes after batch start, ClassNest marks unscanned students absent.
-3. Parent of each absent student receives a WhatsApp utility template: "Aarav was marked absent for Physics 5:00 pm batch today. Reply 1 if you know, 2 to call the institute."
+2. The teacher closes the register: ClassNest shows the names that are not marked, and the teacher confirms who is absent. Nothing is marked by a timer.
+3. Parent of each absent student receives a WhatsApp utility template: "Aarav was marked absent for Physics 5:00 pm batch today. Please call us if this is a mistake."
 4. Owner sees today's attendance by batch and a weekly list of chronic absentees.
 
 ### Fee cycle (money loop)
@@ -68,7 +68,7 @@ Priority key: P0 = MVP, sellable in 6–8 weeks; P1 = months 3–6; P2 = months 
 | Institute, branch, batch, course setup with Excel import | P0 | Activation | Onboarding wizard from core; target setup in under 30 minutes; **Built:** courses and batches (single branch). Excel import and wizard not yet. |
 | Student and guardian records with consent capture | P0 | Activation | Verifiable parental consent for under-18s (see compliance); **Built:** minimal records, guardian WhatsApp consent link, consent ledger, erasure. |
 | Entrance QR attendance + one-tap teacher marking | P0 | Retention | Works offline on the staff app; syncs later; **Built:** entrance QR self check-in, ID-card kiosk scan, one-tap marking. Offline sync not yet. |
-| Absence alerts to parents on WhatsApp | P0 | Retention | Utility template; absence-only by default; **Built:** 15-minute cutoff job, absence-only default (simulated WhatsApp). |
+| Absence alerts to parents on WhatsApp | P0 | Retention | Utility template; absence-only by default; **Built:** a person closes the register and confirms the names, then messages are prepared; absence-only default (simulated WhatsApp). |
 | Fee plans, instalments, discounts, late fee | P0 | Revenue | Pro-rata refund calculator for the 2024 guidelines; **Built:** plans, instalments, discount, flat late fee; refund calculator in domain only. |
 | UPI payment links and auto-reminders | P0 | Revenue | Razorpay via core payments; **Built:** UPI intent links and D-3/D0/D+3/D+7 reminders. Razorpay not yet. |
 | Digital receipts with GST fields | P0 | Revenue | Coaching is taxable at 18% GST (see doc 04); **Built.** |

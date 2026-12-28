@@ -27,7 +27,7 @@ Each row: the problem today, how ClassNest solves it, the benefit, and the metri
 
 | Problem | ClassNest solution | Benefit | Metric |
 |---|---|---|---|
-| Learns about bunked classes weeks later | Absence alert within 15 minutes | Peace of mind; acts the same day | Retention |
+| Learns about bunked classes weeks later | Absence message as soon as the teacher closes the register | Peace of mind; acts the same day | Retention |
 | Forgets due dates; fee receipts lost | Reminders with a UPI link; receipt on WhatsApp | Pays in 30 seconds; has proof | Revenue |
 | No visibility of progress | Report card with trend and rank | Sees value for money; renews next year | Retention, referral |
 | Hard to compare institutes during admissions | Demo booking page with courses, fees, faculty, timings | Easier decision | Acquisition |
