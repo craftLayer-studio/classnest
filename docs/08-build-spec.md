@@ -5,6 +5,7 @@
 > | Slice | State | Migration |
 > |---|---|---|
 > | 1. Import students and opening dues | On branch `next`, needs migration 0001. `.xlsx` files are not read yet | `0001_student_import.sql` |
+> | 2. WhatsApp by hand: the send list | On branch `next`, needs migration 0002. A Hindi speaker must approve the Hindi texts first | `0002_send_list.sql` |
 
 This file turns [07-deep-research.md](07-deep-research.md) into work. "What the code does" was read from the source on 2026-12-29, not from the README. Numbers marked **(estimate)** are our choice and can change after pilots.
 
@@ -48,13 +49,12 @@ Limits of this:
 - Only today's register can be closed. A register left open has no absences for that day, so the attendance percentage of those students is too high. Today's figure on the owner dashboard counts closed registers only.
 - Marks written by the old timer also have the source `auto`. They cannot be told apart from confirmed ones.
 - A batch without a teacher is visible to the owner and front desk only. A substitute cannot be named, so front desk marks that class.
-- The absence text has no phone number, because `orgs.phone` does not exist yet.
 
 **How an erased student is stored.** With no payments the row is deleted. With payments the row stays with the status `left`, which nothing else sets today, and every staff list filters it out. Kept: payments, the instalments they paid, student name and class, guardian name and phone, and the consent ledger. Deleted: attendance, marks, enrolments, consent links and instalments with nothing paid. The card code and parent link are replaced, and an enquiry linked to the student loses its names, phone and note.
 
 - When feature 6 adds `erased_at`, set it on every row that has the status `left` at that moment. After that `left` can mean a normal leaver.
 - Change the foreign key `payments.student_id` from cascade to restrict in the next migration.
-- Texts already in `outbox` keep the child's name. They have no student id, so they cannot be found safely.
+- Texts in `outbox` that name the child are replaced by "Erased" (since the send list). Older rows have no student id; they are found by the guardian's number and the full name of the child.
 - A guardian who opted in to offers is still on the offer list after erasure, and the old parent link can no longer be used to opt out. Decide this in feature 6.
 - Staff find an erased student's receipt under Recent payments (the last 20) or by its link.
 - The consent notice says data is "deleted on request". A lawyer must approve new wording that names the receipts before the notice version changes.
@@ -118,6 +118,19 @@ Moves activation and retention. **Story:** as front desk, I open today's list, t
 3. Opening a link leaves the item unsent until a person confirms.
 4. An absence item from yesterday is `expired` and has no send button.
 5. Running the reminder job twice in a day creates no second item.
+
+**Built, and decided on the way**
+
+- A sixth answer, `called`, for parents without WhatsApp consent. The daily job, "Prepare reminders for all defaulters", a closed register and a payment create an item for them too. An offer to a parent who does not want offers shows neither WhatsApp nor a call.
+- Consent is read when the list is shown. A parent who says no after a message was prepared gets no link any more.
+- Expiry is worked out when the list is read, so no job is needed. A message that was opened before it expired can still be marked as sent.
+- Items leave the list when their reason is gone: a fee reminder after a payment, an absence after the student came, a consent link after the answer. If the student turns out to be absent after all, the unsent message comes back. A message that somebody opened or sent does not.
+- A marked message can go back on the list. The row then shows who put it back.
+- Report cards and offers expire after 7 days, a demo-class message when the class starts (estimate). Consent links stay until answered. A parent gets at most one offer a day.
+- The demo has no `wa.me` links, because its numbers could belong to real people. Every step can still be tried, and a confirmed message is saved as `simulated`.
+- After an import, "Prepare consent links" puts one link per new student on the list.
+- The dashboard counts only messages marked as sent. The cost estimate is gone, because sending by hand costs nothing.
+- The centre phone must be a mobile number. Landlines are not accepted yet.
 
 ### 3. Attendance a parent can trust
 Moves retention. **Story:** as a teacher, I tap only the absent students, close the register, and only then are parents told.

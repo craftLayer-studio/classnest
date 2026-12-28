@@ -4,7 +4,7 @@
 
 ClassNest is the front-desk app for coaching institutes, tuition centres and music, art and skill academies in India. A QR code at the entrance marks attendance, and when a teacher closes the register, a WhatsApp message is prepared for the parent of each absent student. UPI fee links and automatic reminders shrink the defaulter list. The same QR on posters and flyers books demo classes during admission season.
 
-**Status:** MVP with demo data. WhatsApp messaging and UPI payments are simulated (no real API keys, no third-party calls). Live at [classnest.craftlayer.store](https://classnest.craftlayer.store) once deployed; product support: classnest@craftlayer.store.
+**Status:** MVP with demo data. ClassNest never sends a WhatsApp message itself: it prepares the text, and a person sends it by hand from the send list. In the demo WhatsApp is not opened. UPI payments are confirmed by staff (no real API keys, no third-party calls). Live at [classnest.craftlayer.store](https://classnest.craftlayer.store) once deployed; product support: classnest@craftlayer.store.
 
 ## Who it is for (ICP)
 
@@ -73,14 +73,15 @@ Sign in at `/login`. The OTP is shown on screen (demo mode).
 | Teacher, Arjun Mehta | 98260 33333 | `/app/attendance` |
 
 1. **Student check-in** – open `/q/demo-entrance-7Qm2xK9pLs` (the entrance QR) and enter card code `AARAV001`. The demo accepts any batch that meets today so it works at any hour.
-2. **Kiosk** – on `/app/attendance`, type a card code (or open a card QR `/c/<code>` while signed in). Press **Close register** on a batch that has started: you see the names first, and only after you confirm are they marked absent and one message prepared for each opted-in parent (see `/app/messages`). If more than half of a batch of 6 or more is missing, it first asks "Was the class held?". From 15 minutes after the start an open register shows "Not closed yet". Signed in as the teacher you see only your own batches.
-3. **Bring in a student sheet** – `/app/students/import` (button **Import from Excel** on Students). Press **Fill in an example**, then **Continue**. You see which column goes where, what is not imported, who is new, who is already here, and which rows have a problem. Choose a batch for "Class 10", press **Check again**, then **Import**. Old dues appear on `/app/fees` under **Old dues from your import**; parents get no reminder for them until the owner presses **Start reminders**. **Undo** on the import page works for 24 hours.
-4. **Admission + parental consent** – add a student on `/app/students`. The guardian gets a consent link on WhatsApp (outbox). A pending example: `/consent/demo-consent-Meher-4kPz`.
-5. **Fees** – `/app/fees` lists defaulters; send reminders with a UPI link, or record a UPI/cash payment on a student page to issue a GST receipt (`/receipt/<token>`).
-6. **Parent page** – `/p/demo-parent-aarav-Xk29Lq`: report card with rank and class average, attendance, fees with a `upi://pay` link and QR, and consent choices (easy opt-out).
-7. **Admissions** – parents scan the poster QR `/e/demo-poster-Vb4nT8rWc2` to book a demo class. Leads appear on `/app/enquiries`; move stages, admit in one tap, or send an offer to marketing opt-ins only.
-8. **Tests** – `/app/tests`: enter marks, see ranks, publish to send report-card links.
-9. **Owner** – `/app` (attendance % of closed registers, collected vs due, conversion, follow-up results), `/app/qr` (printable entrance, poster and ID-card QR sheet), `/app/settings` (UPI ID, GSTIN, grace days, late fee, alert mode, demo reset).
+2. **Kiosk** – on `/app/attendance`, type a card code (or open a card QR `/c/<code>` while signed in). Press **Close register** on a batch that has started: you see the names first, and only after you confirm are they marked absent and one message prepared for each opted-in parent (see the send list, `/app/messages`). If more than half of a batch of 6 or more is missing, it first asks "Was the class held?". From 15 minutes after the start an open register shows "Not closed yet". Signed in as the teacher you see only your own batches.
+3. **Bring in a student sheet** – `/app/students/import` (button **Import from Excel** on Students). Press **Fill in an example**, then **Continue**. You see which column goes where, what is not imported, who is new, who is already here, and which rows have a problem. Choose a batch for "Class 10", press **Check again**, then **Import**. Old dues appear on `/app/fees` under **Old dues from your import**; parents get no reminder for them until the owner presses **Start reminders**. **Prepare consent links** puts one link per new student on the send list. **Undo** on the import page works for 24 hours.
+4. **Admission + parental consent** – add a student on `/app/students`. A consent link for the guardian is put on the send list. A pending example: `/consent/demo-consent-Meher-4kPz`.
+5. **Send list** – `/app/messages` holds every prepared message: absences first, then fee reminders, receipts and consent links. Press **Open WhatsApp**, press send there, come back and answer **Yes, sent**, **Later** or **Skip**. The list then says who marked it and when. In the demo the numbers are made up, so WhatsApp stays closed and a confirmed message is saved as "simulated". A parent without WhatsApp consent has a **Call** button instead. One example is in Hindi. The language and the number of the centre are in Settings; one parent can have an own language (student page).
+6. **Fees** – `/app/fees` lists defaulters; prepare reminders with a UPI link (one per family and day), or record a UPI/cash payment on a student page to issue a GST receipt (`/receipt/<token>`).
+7. **Parent page** – `/p/demo-parent-aarav-Xk29Lq`: report card with rank and class average, attendance, fees with a `upi://pay` link and QR, and consent choices (easy opt-out).
+8. **Admissions** – parents scan the poster QR `/e/demo-poster-Vb4nT8rWc2` to book a demo class. Leads appear on `/app/enquiries`; move stages, admit in one tap, or prepare an offer for marketing opt-ins only.
+9. **Tests** – `/app/tests`: enter marks, see ranks, publish to put report-card links on the send list.
+10. **Owner** – `/app` (attendance % of closed registers, collected vs due, conversion, follow-up results), `/app/qr` (printable entrance, poster and ID-card QR sheet), `/app/settings` (UPI ID, GSTIN, grace days, late fee, alert mode, demo reset).
 
 ## Features: built vs planned
 
@@ -90,7 +91,8 @@ Sign in at `/login`. The OTP is shown on screen (demo mode).
 | Students and guardians, minimal fields, consent ledger (DPDP) | Built |
 | Student import from a paste (Excel, Google Sheets) or a CSV file, with old dues, a preview and undo | Built |
 | Entrance QR self check-in, ID-card kiosk scan, one-tap staff marking | Built |
-| Close register: names first, then absences and one prepared message per absent student (arrival messages as opt-in setting) | Built (simulated WhatsApp) |
+| Close register: names first, then absences and one prepared message per absent student (arrival messages as opt-in setting) | Built |
+| WhatsApp send list: one tap per parent with a `wa.me` link, "Sent?" answered by a person, expiry, call button without consent, English and Hindi texts | Built (Hindi texts need a Hindi speaker's approval before release) |
 | Teachers see and mark only their own batches, tests and marks (checked on the server) | Built |
 | Erasing a student keeps every payment and receipt | Built |
 | Fee plans, instalments, discount, late fee, GST receipts | Built |
@@ -100,7 +102,7 @@ Sign in at `/login`. The OTP is shown on screen (demo mode).
 | Owner dashboard and printable QR sheet | Built |
 | Holidays, cancelled classes, substitutes, late and leave marks, corrections of past days, stored register state | Planned ([build spec](docs/08-build-spec.md)) |
 | Import of `.xlsx` files, offline staff app, SMS fallback, Razorpay webhooks, AutoPay | Planned |
-| Homework/notes, teacher payouts, Hindi and regional languages, multi-branch | Planned |
+| Homework/notes, teacher payouts, Hindi screens and other languages, multi-branch | Planned |
 
 ## Deploy (Cloudflare Workers)
 

@@ -79,10 +79,10 @@ MVP web app: Next.js 16 (App Router, webpack), React 19, TypeScript strict, Astr
 
 | Path | What lives there |
 |---|---|
-| `src/domain/` | Pure business rules, no React/Next/IO: money (paise), IST time, phone (E.164), schedule and clash detection, attendance, fees (instalments, reminders, GST, defaulters, refunds), sheet (reading pasted cells and CSV), student-import (columns, checks, duplicates), marks (rank, grade), enquiry pipeline, consent purposes, message templates. Unit tests sit next to each file. |
+| `src/domain/` | Pure business rules, no React/Next/IO: money (paise), IST time, phone (E.164), schedule and clash detection, attendance, fees (instalments, reminders, GST, defaulters, refunds), sheet (reading pasted cells and CSV), student-import (columns, checks, duplicates), marks (rank, grade), enquiry pipeline, consent purposes, message templates in English and Hindi, send-list (states, expiry, `wa.me` link). Unit tests sit next to each file. |
 | `src/server/db/` | `schema.ts` (every business table has `org_id`), `client.ts` (driver selection: Hyperdrive per request on Workers, `DATABASE_URL` or PGlite on Node; migrations and auto-seed on Node only), `pglite.ts` (dev/test DB; swapped for `pglite.workers.ts` in the Cloudflare build), `postgres.ts`, `migrations/` (drizzle-kit SQL, committed), `migrate-cli.ts`, `seed-cli.ts`. |
 | `src/server/store/` | Use cases and data access. Every function takes a `Ctx` (db, orgId from the signed session, user, role, clock, base URL) or a public token, filters by `org_id`, checks roles with `requireRole`, and throws `StoreError(status, message)` for user-facing errors. |
-| `src/server/adapters/` | Integration seams: `messaging.ts` (simulated WhatsApp writes to `outbox`), `payments.ts` (UPI intent links). |
+| `src/server/adapters/` | Integration seams: `messaging.ts` (the send list: writes prepared messages to `outbox`, a person sends them by hand), `payments.ts` (UPI intent links). |
 | `src/server/` | `http.ts` (handle, body parsing, validators), `session.ts` (HMAC-signed httpOnly cookie), `context.ts` (page/API context), `rate-limit.ts`, `qr.ts`, `seed.ts` (fictional demo institute). |
 | `src/app/api/` | Thin dispatchers: `auth/[action]`, `public/[action]` (rate-limited QR endpoints), `staff/[action]`, `cron`. Parse, validate, call the store, return JSON. |
 | `src/app/` | Pages. Staff: `/app/*`. Public (no login, mobile-first): `/q/[token]` entrance check-in, `/c/[code]` ID card, `/e/[token]` demo booking, `/p/[token]` parent page, `/consent/[token]`, `/receipt/[token]`. Landing `/`, sign-in `/login`. |
@@ -100,7 +100,10 @@ MVP web app: Next.js 16 (App Router, webpack), React 19, TypeScript strict, Astr
 - A teacher works only with batches where `batches.teacher_id` is their own user. Use `batchScope`, `visibleBatches` or `getBatch` from `store/batches.ts` for every batch, test and mark a teacher can reach.
 - Nobody becomes absent by a timer, a job or by opening a page. `closeRegister` is the only code that marks an unmarked student absent or prepares an absence message, and only for names the person confirmed. There is no stored "closed" flag yet: `registerSummary` reads the state from the marks (limits in [docs/08](docs/08-build-spec.md#interim-behaviour-without-a-schema-change)).
 - Never delete a `students` row that has payments: `payments.student_id` cascades. Go through `deleteStudent`, which keeps the row with status `left`, and put `notErased` in every query that lists students or dues.
-- Screens say a message is "prepared" or "simulated", never "sent" or "delivered", while the messaging adapter is the simulated one.
+- ClassNest never sends a WhatsApp message. Screens say "prepared" or "on the send list". "Sent" appears only as "Marked sent by <name>", after a person said so, and "delivered" never. Opening WhatsApp is not sending. A demo institute gets no `wa.me` link, and a confirmed message is saved as `simulated`.
+- Prepare messages only through `messaging().prepare` with a `key` for the event, so one event gives one message. When the reason is gone (paid, present after all, erased), call `withdraw` or `forgetMessages` in the same transaction. Consent is checked again when the list is shown (`contactBy`), not only when the message is prepared.
+- Fee reminders are one per guardian and day, for all children and due months. Lock order: student, guardian, institute (`lockGuardian`).
+- Every new template needs English and Hindi text. A Hindi speaker approves the Hindi before release.
 - An import records no consent, no payment and no message. Old dues are one instalment of kind `opening` with `reminders_on` false; every reminder and late fee must check `reminders_on`. `planStudentImport` decides for the preview and for the import, so both show the same result.
 - Columns that match `isPrivateColumn` never leave the browser and are refused by the server.
 - Phones are E.164 (`+91…`) via `normalizeIndianPhone`.
