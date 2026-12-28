@@ -16,10 +16,11 @@ import {
 } from "@/domain";
 import { messaging } from "../adapters/messaging";
 import type { Db } from "../db/client";
-import { batches, consentRecords, courses, enquiries, guardians, orgs } from "../db/schema";
+import { batches, consentRecords, courses, enquiries, guardians, orgs, students } from "../db/schema";
 import { toSlot } from "./batches";
 import { guardianConsentMap, recordConsent } from "./consent";
 import { newId, notFound, requireRole, StoreError, type Ctx, type Q } from "./core";
+import { notErased } from "./students";
 import { admitStudent } from "./students";
 
 const DEMO_DAYS_AHEAD = 7;
@@ -167,7 +168,12 @@ export async function sendAdmissionOffer(ctx: Ctx, text: string) {
   if (body.length < 10 || body.length > 300) throw new StoreError(400, "Offer text must be 10 to 300 characters");
   const [org] = await ctx.db.select().from(orgs).where(eq(orgs.id, ctx.orgId));
   const leads = (await listEnquiries(ctx)).filter((e) => e.stage !== "admitted" && e.stage !== "lost");
-  const gs = await ctx.db.select().from(guardians).where(eq(guardians.orgId, ctx.orgId));
+  // A family whose children have all left or been erased gets no offers.
+  const gs = await ctx.db
+    .selectDistinct({ id: guardians.id, name: guardians.name, phone: guardians.phone })
+    .from(guardians)
+    .innerJoin(students, eq(students.guardianId, guardians.id))
+    .where(and(eq(guardians.orgId, ctx.orgId), notErased));
   const gConsent = await guardianConsentMap(ctx.db, ctx.orgId, gs.map((g) => g.id));
   const recipients = new Map<string, string>();
   let skipped = 0;

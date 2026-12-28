@@ -175,6 +175,17 @@ describe("fees", () => {
     await expect(recordPayment(staff, { studentId: d.studentId, amountPaise: 100, mode: "upi" })).rejects.toThrow(/UTR/);
   });
 
+  it("splits two payments that arrive together one after the other", async () => {
+    const d = (await defaulterList(staff))[0];
+    const due = async () => (await db.select().from(t.instalments).where(eq(t.instalments.studentId, d.studentId))).reduce((sum, i) => sum + i.amountPaise + i.lateFeePaise - i.paidPaise, 0);
+    const before = await due();
+    const overHalf = Math.floor(before / 2) + 100;
+    const pay = () => recordPayment(staff, { studentId: d.studentId, amountPaise: overHalf, mode: "cash" });
+    const results = await Promise.allSettled([pay(), pay()]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await due()).toBe(before - overHalf);
+  });
+
   it("sends manual reminders only to opted-in guardians", async () => {
     const list = await defaulterList(staff);
     const ok = list.find((d) => d.canMessage)!;
@@ -225,6 +236,17 @@ describe("enquiries", () => {
     const [e] = await db.select().from(t.enquiries).where(eq(t.enquiries.id, r.id));
     expect(e.stage).toBe("admitted");
     expect(e.studentId).toBe(admitted.studentId);
+  });
+
+  it("sends no admission offer to a family whose only child was erased", async () => {
+    const [aarav] = await db.select().from(t.students).where(eq(t.students.name, "Aarav Sharma"));
+    const [g] = await db.select().from(t.guardians).where(eq(t.guardians.id, aarav.guardianId));
+    const offersTo = async () => (await outboxFor(g.phone)).filter((m) => m.template === "admission_offer").length;
+    await sendAdmissionOffer(owner, "10% off the April batch if you join by 31 March.");
+    const before = await offersTo();
+    await db.update(t.students).set({ status: "left" }).where(eq(t.students.guardianId, g.id));
+    await sendAdmissionOffer(owner, "10% off the April batch if you join by 31 March.");
+    expect(await offersTo()).toBe(before);
   });
 
   it("sends admission offers only to marketing opt-ins", async () => {

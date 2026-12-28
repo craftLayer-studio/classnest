@@ -55,9 +55,12 @@ export async function currentInstalments(q: Q, orgId: string) {
  */
 export async function recordPayment(ctx: Ctx, input: { studentId: string; amountPaise: Paise; mode: "upi" | "cash" | "card"; reference?: string }) {
   requireRole(ctx, "owner", "staff");
-  const { s, g } = await getStudentRecord(ctx.db, ctx.orgId, input.studentId);
   if (input.mode === "upi" && !input.reference) throw new StoreError(400, "Enter the UPI reference (UTR) from the bank app");
   return ctx.db.transaction(async (tx) => {
+    // The lock comes first: two payments for one student are split one after the other, and an erasure that
+    // is running now finishes before the student is looked up.
+    await tx.select({ id: students.id }).from(students).where(and(eq(students.id, input.studentId), eq(students.orgId, ctx.orgId))).for("update");
+    const { s, g } = await getStudentRecord(tx, ctx.orgId, input.studentId);
     const rows = await studentInstalments(tx, ctx.orgId, s.id);
     let alloc;
     try {

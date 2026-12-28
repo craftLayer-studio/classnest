@@ -142,7 +142,7 @@ export async function deleteStudent(ctx: Ctx, studentId: string) {
   requireRole(ctx, "owner");
   return ctx.db.transaction(async (tx) => {
     const own = and(eq(students.id, studentId), eq(students.orgId, ctx.orgId));
-    // The lock makes a payment that is being recorded right now finish first, so it is counted below.
+    // `recordPayment` takes the same lock, so a payment that is being recorded right now is counted below.
     await tx.select({ id: students.id }).from(students).where(own).for("update");
     await getStudentRecord(tx, ctx.orgId, studentId);
     await tx

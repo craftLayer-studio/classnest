@@ -61,12 +61,17 @@ async function setMark(q: Q, p: { orgId: string; studentId: string; batchId: str
     .where(and(eq(attendance.orgId, p.orgId), eq(attendance.studentId, p.studentId), eq(attendance.batchId, p.batchId), eq(attendance.date, p.date)));
   if (existing) {
     if (existing.status === p.status) return { changed: false, id: existing.id };
+    // `alertSent` stays: one absence message a day is enough, also when a mark is corrected twice.
     await q.update(attendance).set({ status: p.status, source: p.source, markedAt: new Date(p.at) }).where(eq(attendance.id, existing.id));
     return { changed: true, id: existing.id };
   }
-  const id = newId("att");
-  await q.insert(attendance).values({ id, orgId: p.orgId, studentId: p.studentId, batchId: p.batchId, date: p.date, status: p.status, source: p.source, markedAt: new Date(p.at) });
-  return { changed: true, id };
+  // The register may be closed between the read above and this insert. The person at the gate or desk then wins.
+  const [row] = await q
+    .insert(attendance)
+    .values({ id: newId("att"), orgId: p.orgId, studentId: p.studentId, batchId: p.batchId, date: p.date, status: p.status, source: p.source, markedAt: new Date(p.at) })
+    .onConflictDoUpdate({ target: [attendance.orgId, attendance.studentId, attendance.batchId, attendance.date], set: { status: p.status, source: p.source, markedAt: new Date(p.at) } })
+    .returning({ id: attendance.id });
+  return { changed: true, id: row.id };
 }
 
 function requireActive(student: { name: string; status: string }) {
