@@ -93,7 +93,7 @@ export function CheckIn({token, org, isDemo}: {token: string; org: string; isDem
           </Card>
         )}
         {error && <Banner status="error" title={error} />}
-        <Text type="supporting" color="secondary">If you are not marked within 15 minutes of class start, your parent gets an absence message.</Text>
+        <Text type="supporting" color="secondary">Not marked? Tell your teacher before the register is closed, so you are not counted absent.</Text>
       </VStack>
     </PublicShell>
   );

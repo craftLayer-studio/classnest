@@ -65,10 +65,10 @@ function OfferSender() {
   const {run, busy, error} = useAction();
   return (
     <VStack gap={3}>
-      <TextArea label="Offer text" value={text} onChange={setText} rows={3} maxLength={300} width="100%" description="Goes only to parents who opted in to offers. Never to students." />
+      <TextArea label="Offer text" value={text} onChange={setText} rows={3} maxLength={300} width="100%" description="Prepared only for parents who opted in to offers. Never for students." />
       {error && <Banner status="error" title={error} />}
       <HStack>
-        <Button label="Send offer to opted-in parents" variant="secondary" isLoading={busy} onClick={() => run('offer', {text}, r => `Offer sent to ${r.sent} parents; ${r.skipped} skipped (no marketing consent)`)} />
+        <Button label="Prepare offer for opted-in parents" variant="secondary" isLoading={busy} onClick={() => run('offer', {text}, r => `Offer prepared for ${r.sent} parents (simulated, not sent); ${r.skipped} skipped (no marketing consent)`)} />
       </HStack>
     </VStack>
   );
@@ -80,7 +80,7 @@ export function Enquiries({isOwner, today, posterUrl, funnel, enquiries, batches
   const shown = enquiries.filter(e => (filter === 'open' ? e.stage !== 'admitted' && e.stage !== 'lost' : filter === 'all' ? true : e.stage === filter));
   const cols: TableColumn<E>[] = [
     {key: 'student', header: 'Student', width: proportional(3), renderCell: r => <VStack gap={0.5}><Text weight="medium">{r.studentName}</Text><Text type="supporting" color="secondary">{r.grade} · {r.courseName}</Text></VStack>},
-    {key: 'parent', header: 'Parent', width: proportional(3), renderCell: r => <VStack gap={0.5}><Text>{r.guardianName}</Text><Link href={`https://wa.me/${r.phone.replace('+', '')}`} target="_blank">{formatPhone(r.phone)}</Link></VStack>},
+    {key: 'parent', header: 'Parent', width: proportional(3), renderCell: r => <VStack gap={0.5}><Text>{r.guardianName}</Text>{r.phone && <Link href={`https://wa.me/${r.phone.replace('+', '')}`} target="_blank">{formatPhone(r.phone)}</Link>}</VStack>},
     {key: 'stage', header: 'Stage', width: proportional(2), renderCell: r => <Badge label={STAGE_LABEL[r.stage]} variant={STAGE_VARIANT[r.stage]} />},
     {key: 'demo', header: 'Demo class', width: proportional(3), renderCell: r => <Text type="supporting">{r.demoDate ? `${formatDate(r.demoDate)} · ${r.demoBatch}` : '–'}</Text>},
     {key: 'source', header: 'Source', width: proportional(2), renderCell: r => <VStack gap={0.5}><Text type="supporting">{SOURCE[r.source]}</Text><Text type="supporting" color="secondary">{formatInstant(r.createdAt)}</Text></VStack>},
@@ -133,7 +133,7 @@ export function Enquiries({isOwner, today, posterUrl, funnel, enquiries, batches
         {admitting && (
           <VStack gap={4}>
             <Heading level={2}>Admit {admitting.studentName}</Heading>
-            <Text color="secondary">Parent {admitting.guardianName}, {formatPhone(admitting.phone)}. They will get a consent link on WhatsApp.</Text>
+            <Text color="secondary">Parent {admitting.guardianName}, {formatPhone(admitting.phone)}. A consent link for them is prepared in the outbox (simulated).</Text>
             <AdmitForm batches={batches} today={today} enquiry={admitting} onDone={() => setAdmitting(null)} />
           </VStack>
         )}

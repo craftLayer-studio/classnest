@@ -22,14 +22,14 @@ export function Fees({graceDays, defaulters, upcoming, recent}: {graceDays: numb
     {key: 'guardian', header: 'Guardian', width: proportional(3), renderCell: r => <VStack gap={0.5}><Text>{r.guardianName}</Text><Link href={`tel:${r.phone}`}>{formatPhone(r.phone)}</Link></VStack>},
     {key: 'overdue', header: 'Overdue', width: proportional(2), align: 'end', renderCell: r => <Text weight="semibold">{formatINR(r.overdue)}</Text>},
     {key: 'late', header: 'Late since', width: proportional(2), renderCell: r => <VStack gap={0.5}><Text>{formatDate(r.oldestDue)}</Text><Text type="supporting" color="secondary">{r.daysLate} days</Text></VStack>},
-    {key: 'last', header: 'Last auto reminder', width: proportional(2), renderCell: r => <Text type="supporting">{r.lastReminder || '–'}</Text>},
+    {key: 'last', header: 'Last auto reminder prepared', width: proportional(2), renderCell: r => <Text type="supporting">{r.lastReminder || '–'}</Text>},
     {
       key: 'act',
       header: 'Follow up',
       width: proportional(3),
       renderCell: r =>
         r.canMessage ? (
-          <ActionButton label="Send reminder" size="sm" action="remind" body={{studentId: r.id}} done={() => `Reminder with UPI link sent to ${r.guardianName}`} />
+          <ActionButton label="Prepare reminder" size="sm" action="remind" body={{studentId: r.id}} done={() => `Reminder for ${r.guardianName} is in the outbox (simulated, not sent)`} />
         ) : (
           <HStack gap={1} vAlign="center"><Badge label="No WhatsApp consent" variant="neutral" /><Button label="Call" size="sm" href={`tel:${r.phone}`} variant="ghost" /></HStack>
         ),
@@ -50,11 +50,11 @@ export function Fees({graceDays, defaulters, upcoming, recent}: {graceDays: numb
     <VStack gap={6}>
       <PageHeader
         title="Fees and defaulters"
-        description={`Defaulters are students with an instalment more than ${graceDays} days overdue. Reminders go automatically at D-3, D0, D+3 and D+7.`}
+        description={`Defaulters are students with an instalment more than ${graceDays} days overdue. Reminders are prepared automatically at D-3, D0, D+3 and D+7 (simulated).`}
         actions={
           <>
-            <ActionButton label="Remind all defaulters" variant="primary" action="remind-all" done={r => `${r.sent} reminders sent, ${r.skipped} need a call (no WhatsApp consent)`} />
-            <ActionButton label="Run scheduled reminders now" action="run-reminders" done={r => `${r.sent} scheduled reminders sent, ${r.lateFees} late fees applied`} />
+            <ActionButton label="Prepare reminders for all defaulters" variant="primary" action="remind-all" done={r => `${r.sent} reminders are in the outbox (simulated, not sent). ${r.skipped} need a call (no WhatsApp consent)`} />
+            <ActionButton label="Run scheduled reminders now" action="run-reminders" done={r => `${r.sent} scheduled reminders prepared (simulated, not sent), ${r.lateFees} late fees applied`} />
           </>
         }
       />

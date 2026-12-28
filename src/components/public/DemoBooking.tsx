@@ -51,7 +51,7 @@ export function DemoBooking({token, org, courses, slots}: {token: string; org: {
           <Banner
             status="success"
             title={done.demo ? `Demo class booked: ${formatDate(done.demo.date)} at ${formatClock(done.demo.startMin)}` : 'Enquiry received'}
-            description={done.demo ? `${done.demo.batch}. ${updates ? 'A WhatsApp confirmation is on its way.' : 'Please note the time; we will not message you.'}` : 'The institute will call you about timings and fees.'}
+            description={done.demo ? `${done.demo.batch}. Please note the date and time.` : 'The institute will call you about timings and fees.'}
           />
           {org.isDemo && <Text type="supporting" color="secondary">Demo: messages are simulated and appear in the staff WhatsApp outbox.</Text>}
         </VStack>

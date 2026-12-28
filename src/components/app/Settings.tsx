@@ -43,8 +43,8 @@ export function Settings({org, staff}: {org: Org; staff: S[]}) {
             <NumberInput label="Late fee (flat, once)" units="₹" value={f.lateFee} onChange={v => setF({...f, lateFee: v ?? 0})} min={0} max={10000} width="100%" />
           </Grid>
           <RadioList label="Parent attendance alerts" value={f.alertMode} onChange={v => setF({...f, alertMode: v})}>
-            <RadioListItem value="absence_only" label="Absence only (recommended)" description="One WhatsApp alert when a child misses class. Keeps message costs low." />
-            <RadioListItem value="all" label="Absence and arrival (add-on)" description="Also tells parents when their child reaches class. About 20x more messages." />
+            <RadioListItem value="absence_only" label="Absence only (recommended)" description="One WhatsApp message when staff close the register and the child is absent. Keeps message costs low." />
+            <RadioListItem value="all" label="Absence and arrival (add-on)" description="Also prepares a message when a child reaches class. About 20x more messages." />
           </RadioList>
           {error && <Banner status="error" title={error} />}
           <HStack>
@@ -58,7 +58,7 @@ export function Settings({org, staff}: {org: Org; staff: S[]}) {
       <SectionCard title="Children's data (DPDP Act 2023 and Rules 2025)">
         <VStack gap={2}>
           <Text>Students are treated as minors by default. A parent or guardian gives consent from their own phone before the student is active. Records hold only name, class, batches, attendance, marks and fees. No date of birth, address, photo or student phone.</Text>
-          <Text>No ads, no behavioural tracking, and no marketing to students. Offers go only to parents who opted in. Parents can change their choices on their parent page at any time; the owner can erase a student record from the student page.</Text>
+          <Text>No ads, no behavioural tracking, and no marketing to students. Offers go only to parents who opted in. Parents can change their choices on their parent page at any time; the owner can erase a student record from the student page. Fee receipts are kept as payment records.</Text>
         </VStack>
       </SectionCard>
       {org.isDemo && (

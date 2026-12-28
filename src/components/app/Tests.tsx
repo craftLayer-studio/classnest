@@ -33,11 +33,11 @@ export function Tests({tests, batches, today}: {tests: T[]; batches: {id: string
     {key: 'batchName', header: 'Batch', width: proportional(3)},
     {key: 'heldOn', header: 'Held on', width: proportional(2), renderCell: r => formatDate(r.heldOn)},
     {key: 'maxMarks', header: 'Max', width: proportional(1), align: 'end'},
-    {key: 'published', header: 'Status', width: proportional(2), renderCell: r => <Badge label={r.published ? 'Sent to parents' : 'Draft'} variant={r.published ? 'success' : 'warning'} />},
+    {key: 'published', header: 'Status', width: proportional(2), renderCell: r => <Badge label={r.published ? 'Published' : 'Draft'} variant={r.published ? 'success' : 'warning'} />},
   ];
   return (
     <VStack gap={6}>
-      <PageHeader title="Tests and marks" description="Enter marks, see ranks, and send each parent a report-card link." />
+      <PageHeader title="Tests and marks" description="Enter marks, see ranks, and publish results on each parent's page." />
       <SectionCard title="New test">
         <VStack gap={3}>
           <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={3}>

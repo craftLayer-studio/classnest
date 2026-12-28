@@ -13,10 +13,10 @@ import {List, ListItem} from '@astryxdesign/core/List';
 import {AcademicCapIcon, ArrowRightIcon} from '@heroicons/react/24/outline';
 
 const FEATURES = [
-  {title: 'QR attendance at the door', body: 'Students scan the entrance QR, or staff scan the ID card. 15 minutes after class starts, parents of absent children get one WhatsApp alert.'},
+  {title: 'QR attendance at the door', body: 'Students scan the entrance QR, or staff scan the ID card. The teacher closes the register, checks the names, and one WhatsApp message is prepared for each absent child.'},
   {title: 'Fees that collect themselves', body: 'Instalment plans, UPI pay links, reminders at D-3, D0, D+3 and D+7, GST receipts and a defaulter list with one-tap reminders.'},
   {title: 'Admissions from posters', body: 'The same QR on flyers opens a demo-class booking page. Leads flow through New, Demo, Fee discussed, Admitted, and convert in one tap.'},
-  {title: 'Tests and report cards', body: 'Enter marks, get ranks and class averages, and send each parent a report-card link with attendance and fee status.'},
+  {title: 'Tests and report cards', body: 'Enter marks, get ranks and class averages, and publish a report-card page for each parent with attendance and fee status.'},
   {title: 'Batches and timetable', body: 'Rooms, teachers and days, with clash detection before you double-book a room or a teacher.'},
   {title: 'Owner dashboard', body: 'Attendance %, fees collected vs due, enquiry conversion and what your WhatsApp follow-ups achieved.'},
 ];
@@ -43,7 +43,7 @@ export function Landing({entrance, poster, parent, consent}: {entrance: string; 
             <VStack gap={5} hAlign="center" paddingBlock={8}>
               <Badge label="For coaching institutes, tuition centres and music & art academies" variant="yellow" />
               <Heading level={1} type="display-2" justify="center" textWrap="balance">Every student marked, every parent informed, every fee collected.</Heading>
-              <Text type="large" color="secondary" justify="center" textWrap="balance">ClassNest is the front desk for offline institutes in India. A QR at the door marks attendance and alerts parents on WhatsApp. UPI links and reminders shrink the defaulter list. Poster QRs fill demo classes.</Text>
+              <Text type="large" color="secondary" justify="center" textWrap="balance">ClassNest is the front desk for offline institutes in India. A QR at the door marks attendance, and once the teacher confirms who is absent, a WhatsApp message is prepared for each parent. UPI links and reminders shrink the defaulter list. Poster QRs fill demo classes.</Text>
               <HStack gap={3} wrap="wrap" hAlign="center">
                 <Button label="Try the demo" variant="primary" size="lg" href="/login?demo=1" endContent={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />} />
                 <Button label="Book a demo class (parent view)" size="lg" href={poster} />

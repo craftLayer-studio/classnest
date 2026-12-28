@@ -23,7 +23,7 @@ export interface BatchOption {
 
 /**
  * Admission form with minimal fields only: no date of birth, address, photo or student phone.
- * The guardian's phone is the contact; they receive a WhatsApp consent link before anything else is sent.
+ * The guardian's phone is the contact; a consent link is prepared for them before any other message.
  */
 export function AdmitForm({batches, today, onDone, enquiry}: {batches: BatchOption[]; today: string; onDone?: () => void; enquiry?: {id: string; studentName: string; guardianName: string; phone: string; grade: string}}) {
   const [name, setName] = useState(enquiry?.studentName ?? '');
@@ -40,8 +40,8 @@ export function AdmitForm({batches, today, onDone, enquiry}: {batches: BatchOpti
   async function submit() {
     const body = {name, grade, guardianName, guardianPhone: phone, relation, batchIds: picked, discount, firstDue, isMinor};
     const r = enquiry
-      ? await run('admit-enquiry', {enquiryId: enquiry.id, batchIds: picked, discount, firstDue}, () => 'Admitted. Consent link sent to the guardian.')
-      : await run('admit', body, () => 'Student added. Consent link sent to the guardian on WhatsApp.');
+      ? await run('admit-enquiry', {enquiryId: enquiry.id, batchIds: picked, discount, firstDue}, () => 'Admitted. The consent link is in the outbox (simulated, not sent).')
+      : await run('admit', body, () => 'Student added. The consent link is in the outbox (simulated, not sent).');
     if (r) onDone?.();
   }
 
@@ -75,11 +75,11 @@ export function AdmitForm({batches, today, onDone, enquiry}: {batches: BatchOpti
         <DateInput label="First instalment due" value={iso(firstDue)} onChange={v => setFirstDue(v ?? today)} width="100%" />
       </Grid>
       <Text type="supporting" color="secondary">
-        Instalments follow each course&apos;s fee plan, a month apart. The guardian gets a WhatsApp link to review what we keep and give consent; the student becomes active once they agree.
+        Instalments follow each course&apos;s fee plan, a month apart. A consent link for the guardian is prepared in the WhatsApp outbox (simulated); the student becomes active once they agree.
       </Text>
       {error && <Banner status="error" title={error} />}
       <HStack gap={2}>
-        <Button label={enquiry ? 'Admit and send consent link' : 'Add student and send consent link'} variant="primary" isLoading={busy} onClick={submit} isDisabled={picked.length === 0} />
+        <Button label={enquiry ? 'Admit and prepare consent link' : 'Add student and prepare consent link'} variant="primary" isLoading={busy} onClick={submit} isDisabled={picked.length === 0} />
       </HStack>
     </VStack>
   );

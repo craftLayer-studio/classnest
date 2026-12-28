@@ -45,7 +45,7 @@ export function ParentPage({token, data, upiQr}: {token: string; data: Data; upi
     try {
       const c = await post<typeof consent>('/api/public/parent-consent', {token, purpose, granted});
       setConsent(c);
-      setMsg(purpose === 'child_data' && !granted ? 'Recorded. The institute will delete the record and confirm.' : 'Your choice is saved.');
+      setMsg(purpose === 'child_data' && !granted ? 'Recorded. The institute will delete the record. Fee receipts are kept as payment records.' : 'Your choice is saved.');
     } catch (e) {
       setMsg((e as Error).message);
     }
@@ -105,7 +105,7 @@ export function ParentPage({token, data, upiQr}: {token: string; data: Data; upi
                     <Text type="supporting" color="secondary" justify="center">On a computer? Scan this with your phone&apos;s UPI app.</Text>
                   </VStack>
                 )}
-                <Text type="supporting" color="secondary">The institute confirms your payment and sends a receipt on WhatsApp.</Text>
+                <Text type="supporting" color="secondary">The institute confirms your payment. The receipt then shows on this page.</Text>
               </VStack>
             ) : (
               <Banner status="success" title="No fees due" />
