@@ -8,11 +8,13 @@ import {
   ENQUIRY_STAGES,
   isDateKey,
   istDateKey,
+  istInstant,
   meetsOn,
   normalizeIndianPhone,
   STAGE_LABEL,
   type DateKey,
   type EnquiryStage,
+  type Language,
 } from "@/domain";
 import { messaging } from "../adapters/messaging";
 import type { Db } from "../db/client";
@@ -94,7 +96,9 @@ export async function bookDemo(db: Db, posterToken: string, input: DemoBookingIn
     });
     await recordConsent(tx, { orgId: org.id, enquiryId: id, channel: "poster_form", at: now, choices: { service_updates: input.consentUpdates, marketing: input.consentMarketing } });
     if (batch && input.consentUpdates) {
-      await messaging().send(tx, { orgId: org.id, template: "demo_booked", to: phone, body: demoBooked({ student: studentName, batch: batch.name, date: input.slot!.date, startMin: batch.startMin, institute: org.name }) }, new Date(now));
+      const { date } = input.slot!;
+      const body = demoBooked({ student: studentName, batch: batch.name, date, startMin: batch.startMin, institute: org.name }, org.language);
+      await messaging().prepare(tx, [{ orgId: org.id, template: "demo_booked", key: `demo:${id}`, to: phone, body, expiresAt: istInstant(date, batch.startMin) }], new Date(now));
     }
     return { id, stage: batch ? "demo_booked" : "new", demo: batch ? { batch: batch.name, date: input.slot!.date, startMin: batch.startMin } : null };
   });
@@ -145,7 +149,7 @@ export async function moveEnquiry(ctx: Ctx, id: string, to: EnquiryStage) {
   return { stage: to };
 }
 
-/** One-tap conversion: the enquiry becomes a student with a fee plan, and the guardian gets the consent link. */
+/** One-tap conversion: the enquiry becomes a student with a fee plan, and a consent link for the guardian is prepared. */
 export async function admitEnquiry(ctx: Ctx, id: string, input: { batchIds: string[]; discountPaise: number; firstDue: string }) {
   requireRole(ctx, "owner", "staff");
   const [e] = await ctx.db.select().from(enquiries).where(and(eq(enquiries.id, id), eq(enquiries.orgId, ctx.orgId)));
@@ -159,8 +163,8 @@ export async function admitEnquiry(ctx: Ctx, id: string, input: { batchIds: stri
 }
 
 /**
- * Marketing follow-up (admission offer). Sent only to enquirers and guardians who opted in to marketing,
- * never to students, and never to admitted/lost leads twice over: phones are de-duplicated.
+ * Marketing follow-up (admission offer). Prepared only for enquirers and guardians who opted in to marketing,
+ * never for students, and never for admitted/lost leads twice over: phones are de-duplicated. One offer a day.
  */
 export async function sendAdmissionOffer(ctx: Ctx, text: string) {
   requireRole(ctx, "owner");
@@ -170,25 +174,30 @@ export async function sendAdmissionOffer(ctx: Ctx, text: string) {
   const leads = (await listEnquiries(ctx)).filter((e) => e.stage !== "admitted" && e.stage !== "lost");
   // A family whose children have all left or been erased gets no offers.
   const gs = await ctx.db
-    .selectDistinct({ id: guardians.id, name: guardians.name, phone: guardians.phone })
+    .selectDistinct({ id: guardians.id, name: guardians.name, phone: guardians.phone, language: guardians.language })
     .from(guardians)
     .innerJoin(students, eq(students.guardianId, guardians.id))
     .where(and(eq(guardians.orgId, ctx.orgId), notErased));
   const gConsent = await guardianConsentMap(ctx.db, ctx.orgId, gs.map((g) => g.id));
-  const recipients = new Map<string, string>();
+  const recipients = new Map<string, { name: string; guardianId: string | null; language: Language }>();
   let skipped = 0;
   for (const l of leads) {
-    if (l.consent.marketing) recipients.set(l.phone, l.guardianName);
+    if (l.consent.marketing) recipients.set(l.phone, { name: l.guardianName, guardianId: null, language: org.language });
     else skipped++;
   }
   for (const g of gs) {
-    if (gConsent.get(g.id)?.marketing) recipients.set(g.phone, g.name);
+    if (gConsent.get(g.id)?.marketing) recipients.set(g.phone, { name: g.name, guardianId: g.id, language: g.language ?? org.language });
     else skipped++;
   }
-  await ctx.db.transaction(async (tx) => {
-    for (const [phone, name] of recipients) {
-      await messaging().send(tx, { orgId: ctx.orgId, template: "admission_offer", to: phone, body: admissionOffer({ name: name.split(" ")[0], institute: org.name, text: body }) }, new Date(ctx.now));
-    }
-  });
-  return { sent: recipients.size, skipped };
+  const today = istDateKey(ctx.now);
+  const offers = [...recipients].map(([phone, r]) => ({
+    orgId: ctx.orgId,
+    template: "admission_offer" as const,
+    key: `offer:${today}:${phone}`,
+    to: phone,
+    guardianId: r.guardianId,
+    body: admissionOffer({ name: r.name.split(" ")[0], institute: org.name, text: body }, r.language),
+  }));
+  const added = await ctx.db.transaction((tx) => messaging().prepare(tx, offers, new Date(ctx.now)));
+  return { sent: added.length, skipped };
 }

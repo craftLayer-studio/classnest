@@ -1,4 +1,6 @@
 import { boolean, index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { LANGUAGES } from "../../domain/messages";
+import { MESSAGE_STATUSES } from "../../domain/send-list";
 
 /**
  * Every business table carries org_id and every query filters by it (multi-tenant).
@@ -23,6 +25,10 @@ export const orgs = pgTable("orgs", {
   alertMode: text("alert_mode", { enum: ["absence_only", "all"] }).notNull().default("absence_only"),
   graceDays: integer("grace_days").notNull().default(5),
   lateFeePaise: integer("late_fee_paise").notNull().default(0),
+  /** Number parents call, printed in messages. */
+  phone: text("phone"),
+  /** Language of prepared messages, unless a guardian has an own choice. */
+  language: text("language", { enum: LANGUAGES }).notNull().default("en"),
   createdAt: createdAt(),
 });
 
@@ -86,6 +92,8 @@ export const guardians = pgTable(
     name: text("name").notNull(),
     phone: text("phone").notNull(),
     relation: text("relation").notNull().default("Parent"),
+    /** Null: the language of the institute. */
+    language: text("language", { enum: LANGUAGES }),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("guardians_org_phone_uq").on(t.orgId, t.phone)],
@@ -276,7 +284,10 @@ export const enquiries = pgTable(
   (t) => [index("enquiries_org_idx").on(t.orgId)],
 );
 
-/** Simulated WhatsApp outbox. The simulated adapter writes here; a real BSP adapter would send. */
+/**
+ * WhatsApp messages: the send list. The app only prepares them, a person sends them by hand. `dedupe_key` makes
+ * sure one event prepares one message. Rows from before the send list have no key and the status "simulated".
+ */
 export const outbox = pgTable(
   "outbox",
   {
@@ -288,9 +299,21 @@ export const outbox = pgTable(
     toPhone: text("to_phone").notNull(),
     body: text("body").notNull(),
     costPaise: integer("cost_paise").notNull(),
-    status: text("status", { enum: ["simulated", "sent", "failed"] }).notNull(),
+    status: text("status", { enum: MESSAGE_STATUSES }).notNull(),
+    studentId: text("student_id").references(() => students.id, { onDelete: "set null" }),
+    guardianId: text("guardian_id").references(() => guardians.id, { onDelete: "set null" }),
+    dedupeKey: text("dedupe_key"),
+    /** After this moment the message is too old to send. Null: no limit. */
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }),
+    /** Who opened, marked or put back the message last. */
+    handledBy: text("handled_by").references(() => users.id, { onDelete: "set null" }),
+    handledAt: timestamp("handled_at", { withTimezone: true, mode: "date" }),
     createdAt: createdAt(),
   },
-  (t) => [index("outbox_org_idx").on(t.orgId, t.createdAt)],
+  (t) => [
+    index("outbox_org_idx").on(t.orgId, t.createdAt),
+    index("outbox_org_status_idx").on(t.orgId, t.status),
+    uniqueIndex("outbox_dedupe_uq").on(t.orgId, t.dedupeKey),
+  ],
 );
 

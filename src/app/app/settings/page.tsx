@@ -9,7 +9,7 @@ export default async function SettingsPage() {
   const [org, staff] = await Promise.all([getOrg(ctx.db, ctx.orgId), listStaff(ctx)]);
   return (
     <Settings
-      org={{ name: org.name, city: org.city, upiVpa: org.upiVpa, upiPayee: org.upiPayee, gstin: org.gstin ?? "", alertMode: org.alertMode, graceDays: org.graceDays, lateFee: org.lateFeePaise / 100, isDemo: org.isDemo }}
+      org={{ name: org.name, city: org.city, upiVpa: org.upiVpa, upiPayee: org.upiPayee, gstin: org.gstin ?? "", alertMode: org.alertMode, graceDays: org.graceDays, lateFee: org.lateFeePaise / 100, isDemo: org.isDemo, phone: org.phone ?? "", language: org.language }}
       staff={staff.map((s) => ({ id: s.id, name: s.name, phone: s.phone, role: s.role }))}
     />
   );

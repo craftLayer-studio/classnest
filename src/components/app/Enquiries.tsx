@@ -68,7 +68,7 @@ function OfferSender() {
       <TextArea label="Offer text" value={text} onChange={setText} rows={3} maxLength={300} width="100%" description="Prepared only for parents who opted in to offers. Never for students." />
       {error && <Banner status="error" title={error} />}
       <HStack>
-        <Button label="Prepare offer for opted-in parents" variant="secondary" isLoading={busy} onClick={() => run('offer', {text}, r => `Offer prepared for ${r.sent} parents (simulated, not sent); ${r.skipped} skipped (no marketing consent)`)} />
+        <Button label="Prepare offer for opted-in parents" variant="secondary" isLoading={busy} onClick={() => run('offer', {text}, r => `Offers for ${r.sent} parents are on the send list; ${r.skipped} left out (no consent for offers). Each parent gets one a day.`)} />
       </HStack>
     </VStack>
   );
@@ -133,7 +133,7 @@ export function Enquiries({isOwner, today, posterUrl, funnel, enquiries, batches
         {admitting && (
           <VStack gap={4}>
             <Heading level={2}>Admit {admitting.studentName}</Heading>
-            <Text color="secondary">Parent {admitting.guardianName}, {formatPhone(admitting.phone)}. A consent link for them is prepared in the outbox (simulated).</Text>
+            <Text color="secondary">Parent {admitting.guardianName}, {formatPhone(admitting.phone)}. A consent link for them is put on the send list.</Text>
             <AdmitForm batches={batches} today={today} enquiry={admitting} onDone={() => setAdmitting(null)} />
           </VStack>
         )}

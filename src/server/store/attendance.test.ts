@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as t from "../db/schema";
 import { DEMO } from "../seed";
 import { at, BASE, NOW, TODAY, setUpDemoWorld, type World } from "./test-world";
-import { closeRegister, ownerDashboard, registerPreview, runJobs, selfCheckIn, staffMark, todayBoard, type Ctx } from ".";
+import { closeRegister, ownerDashboard, registerPreview, runJobs, selfCheckIn, sendList, staffMark, todayBoard, type Ctx } from ".";
 
 const world = setUpDemoWorld();
 let w: World;
@@ -53,10 +53,12 @@ describe("closing a register", () => {
     expect(res).toEqual({ markedAbsent: 2, messagesPrepared: 1, withoutConsent: 1 });
     const absent = (await w.todayMarks()).filter((m) => m.status === "absent");
     expect(absent.map((m) => m.studentId).sort()).toEqual(preview.absent.map((s) => s.id).sort());
-    const messages = await w.messagesNow("absence_alert");
-    expect(messages).toHaveLength(1);
-    expect(messages[0].body).toContain("Ishita Patel was marked absent");
-    expect(messages[0].body).not.toMatch(/reply/i);
+    const messages = (await sendList(w.staff)).toSend.filter((m) => m.template === "absence_alert");
+    // Both parents are on the send list. The one who did not opt in gets a call, not a message.
+    expect(messages.map((m) => [m.student, m.contact]).sort()).toEqual([["Ishita Patel", "whatsapp"], ["Myra Khan", "call"]]);
+    const toIshita = messages.find((m) => m.contact === "whatsapp")!;
+    expect(toIshita.body).toContain("Ishita Patel was marked absent");
+    expect(toIshita.body).not.toMatch(/reply/i);
     expect((await board(w.staff, b.id)).register).toMatchObject({ state: "closed", canClose: false, notClosedYet: false });
   });
 

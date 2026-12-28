@@ -64,7 +64,7 @@ export function Landing({entrance, poster, parent, consent}: {entrance: string; 
             <Section variant="muted" padding={6}>
               <VStack gap={4}>
                 <Heading level={2}>Walk through the demo</Heading>
-                <Text color="secondary">Shikhar Demo Academy, Indore, is fictional. Messages and payments are simulated and show up in the WhatsApp outbox.</Text>
+                <Text color="secondary">Shikhar Demo Academy, Indore, is fictional. No message leaves the demo and payments are simulated. You see the messages on the send list.</Text>
                 <List listStyle="decimal" hasDividers>
                   <ListItem label={<Link href="/login?demo=1">Sign in as the owner (OTP shown on screen)</Link>} description="See the dashboard, defaulters, enquiries and the printable QR sheet." />
                   <ListItem label={<Link href={entrance}>Scan the entrance QR as a student</Link>} description="Card code AARAV001 marks Aarav present." />

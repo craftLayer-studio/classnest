@@ -28,6 +28,7 @@ import {
   selfCheckIn,
   sendAdmissionOffer,
   sendFeeReminder,
+  sendList,
   staffMark,
   StoreError,
   submitConsent,
@@ -157,7 +158,9 @@ describe("attendance", () => {
     // Myra Khan's guardian (index 9) has not opted in to updates.
     const [myra] = await db.select().from(t.students).where(eq(t.students.name, "Myra Khan"));
     const [g] = await db.select().from(t.guardians).where(eq(t.guardians.id, myra.guardianId));
-    expect((await outboxFor(g.phone)).filter((m) => m.template === "absence_alert" && m.createdAt.getTime() === NOW)).toHaveLength(0);
+    const [item] = (await sendList(staff)).toSend.filter((m) => m.phone === g.phone && m.template === "absence_alert");
+    // The front desk calls: the item is on the list, without WhatsApp.
+    expect(item).toMatchObject({ contact: "call", link: null });
     expect(res.withoutConsent).toBeGreaterThanOrEqual(1);
   });
 });

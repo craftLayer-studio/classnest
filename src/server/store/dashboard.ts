@@ -1,11 +1,12 @@
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import { addDays, attendancePercent, chronicAbsentees, funnel, istDateKey, outstanding, type EnquiryStage } from "@/domain";
 import { attendance, enquiries, guardians, outbox, payments, students } from "../db/schema";
 import { todayBoard } from "./attendance";
 import { requireRole, type Ctx } from "./core";
 import { currentInstalments, defaulterList, toInstalment } from "./fees";
+import { toSendCount } from "./messages";
 
-/** Owner dashboard: attendance %, fees collected vs due this month, enquiry conversion, messages and their cost. */
+/** Owner dashboard: attendance %, fees collected vs due this month, enquiry conversion, messages marked as sent. */
 export async function ownerDashboard(ctx: Ctx) {
   requireRole(ctx, "owner");
   const today = istDateKey(ctx.now);
@@ -35,17 +36,19 @@ export async function ownerDashboard(ctx: Ctx) {
   const poster = funnel(enq.filter((e) => e.source === "poster_qr").map((e) => e.stage as EnquiryStage));
 
   const msgs = await ctx.db.select().from(outbox).where(and(eq(outbox.orgId, ctx.orgId), gte(outbox.createdAt, new Date(ctx.now - 30 * 86_400_000))));
+  // Only messages a person marked as sent count as told. In the demo they are simulated.
+  const told = msgs.filter((m) => m.status === "sent_by_hand" || m.status === "sent" || m.status === "simulated");
   const byTemplate = new Map<string, number>();
-  for (const m of msgs) byTemplate.set(m.template, (byTemplate.get(m.template) ?? 0) + 1);
+  for (const m of told) byTemplate.set(m.template, (byTemplate.get(m.template) ?? 0) + 1);
 
   // Follow-up results: students whose guardian got a fee reminder in the last 30 days and then paid.
-  const reminders = msgs.filter((m) => m.template === "fee_reminder");
+  const reminders = told.filter((m) => m.template === "fee_reminder");
   const sts = await ctx.db.select({ id: students.id, name: students.name, status: students.status, guardianId: students.guardianId }).from(students).where(eq(students.orgId, ctx.orgId));
   const phoneByStudent = new Map<string, string>();
   const gs = await ctx.db.select().from(guardians).where(eq(guardians.orgId, ctx.orgId));
   for (const s of sts) phoneByStudent.set(s.id, gs.find((g) => g.id === s.guardianId)?.phone ?? "");
   const remindedPhones = new Map<string, number>();
-  for (const r of reminders) remindedPhones.set(r.toPhone, Math.min(remindedPhones.get(r.toPhone) ?? Infinity, r.createdAt.getTime()));
+  for (const r of reminders) remindedPhones.set(r.toPhone, Math.min(remindedPhones.get(r.toPhone) ?? Infinity, (r.handledAt ?? r.createdAt).getTime()));
   const paidAfter = pays.filter((p) => {
     const first = remindedPhones.get(phoneByStudent.get(p.studentId) ?? "");
     return first !== undefined && p.createdAt.getTime() >= first;
@@ -60,8 +63,8 @@ export async function ownerDashboard(ctx: Ctx) {
     fees: { dueThisMonth: dueTotal, collectedOfDue: dueCollected, collectedThisMonth, overdueNow, defaulters: defaulters.length, defaulterAmount: defaulters.reduce((s, d) => s + d.overdue, 0) },
     enquiries: { ...f, poster },
     messages: {
-      total: msgs.length,
-      costPaise: msgs.reduce((s, m) => s + m.costPaise, 0),
+      total: told.length,
+      toSend: await toSendCount(ctx),
       byTemplate: [...byTemplate.entries()].sort((a, b) => b[1] - a[1]),
       remindersSent: reminders.length,
       remindedFamilies: remindedPhones.size,
@@ -69,9 +72,4 @@ export async function ownerDashboard(ctx: Ctx) {
       paidAfterReminderAmount: paidAfter.reduce((s, p) => s + p.amountPaise, 0),
     },
   };
-}
-
-export async function listOutbox(ctx: Ctx, limit = 200) {
-  requireRole(ctx, "owner", "staff");
-  return ctx.db.select().from(outbox).where(eq(outbox.orgId, ctx.orgId)).orderBy(desc(outbox.createdAt)).limit(limit);
 }

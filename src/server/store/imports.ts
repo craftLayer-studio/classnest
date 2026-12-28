@@ -1,6 +1,7 @@
-import { and, count, desc, eq, gte, inArray, isNotNull, notExists, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, notExists, sql } from "drizzle-orm";
 import { formatINR, isDateKey, istDateKey, outstanding, planInstalments, planStudentImport, isPrivateColumn, MAX_IMPORT_ROWS, type DateKey, type ImportPlan, type ImportRequest } from "@/domain";
-import { attendance, consentRecords, courses, enrolments, guardians, imports, instalments, marks, orgs, payments, students } from "../db/schema";
+import { forgetMessages } from "../adapters/messaging";
+import { attendance, consentRecords, consentRequests, courses, enrolments, guardians, imports, instalments, marks, orgs, payments, students } from "../db/schema";
 import { listBatches, type BatchRow } from "./batches";
 import { newCardCode, newId, newToken, notFound, requireRole, StoreError, type Ctx, type Q } from "./core";
 import { toInstalment } from "./fees";
@@ -125,7 +126,15 @@ export async function runImport(ctx: Ctx, input: ImportInput) {
 export async function listImports(ctx: Ctx, limit = 10) {
   requireRole(ctx, "owner", "staff");
   const rows = await ctx.db.select().from(imports).where(eq(imports.orgId, ctx.orgId)).orderBy(desc(imports.createdAt)).limit(limit);
-  return rows.map((r) => ({ ...r, canUndo: r.status === "done" && ctx.now - r.createdAt.getTime() < UNDO_MS }));
+  const waiting = rows.length
+    ? await ctx.db
+        .select({ importId: students.importId, n: count() })
+        .from(students)
+        .leftJoin(consentRequests, eq(consentRequests.studentId, students.id))
+        .where(and(eq(students.orgId, ctx.orgId), inArray(students.importId, rows.map((r) => r.id)), eq(students.status, "pending_consent"), isNull(consentRequests.id)))
+        .groupBy(students.importId)
+    : [];
+  return rows.map((r) => ({ ...r, canUndo: r.status === "done" && ctx.now - r.createdAt.getTime() < UNDO_MS, toAsk: waiting.find((w) => w.importId === r.id)?.n ?? 0 }));
 }
 
 /**
@@ -141,12 +150,15 @@ export async function undoImport(ctx: Ctx, importId: string) {
     if (ctx.now - imp.createdAt.getTime() >= UNDO_MS) throw new StoreError(409, "An import can be undone for 24 hours. Now remove students one by one.");
     const mine = and(eq(students.orgId, ctx.orgId), eq(students.importId, importId));
     // `recordPayment` locks the student too, so a payment that is being recorded right now is seen below.
-    const added = await tx.select({ id: students.id, guardianId: students.guardianId }).from(students).where(mine).for("update");
+    const added = await tx.select({ id: students.id, name: students.name, guardianId: students.guardianId }).from(students).where(mine).for("update");
     const ids = tx.select({ id: students.id }).from(students).where(mine);
     for (const [table, what] of [[payments, "has a payment"], [attendance, "has attendance"], [marks, "has marks"]] as const) {
       const [{ n }] = await tx.select({ n: count() }).from(table).where(and(eq(table.orgId, ctx.orgId), inArray(table.studentId, ids)));
       if (n > 0) throw new StoreError(409, `This import cannot be undone: a student from it already ${what}.`);
     }
+    const parents = await tx.select({ id: guardians.id, phone: guardians.phone }).from(guardians).where(and(eq(guardians.orgId, ctx.orgId), inArray(guardians.id, tx.select({ id: students.guardianId }).from(students).where(mine))));
+    const phoneOf = new Map(parents.map((g) => [g.id, g.phone]));
+    await forgetMessages(tx, ctx.orgId, added.map((s) => ({ studentId: s.id, name: s.name, phone: phoneOf.get(s.guardianId)! })), new Date(ctx.now));
     await tx.delete(students).where(mine);
     for (const part of chunks([...new Set(added.map((s) => s.guardianId))])) {
       await tx.delete(guardians).where(

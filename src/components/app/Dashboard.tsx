@@ -27,7 +27,7 @@ const TEMPLATE_LABEL: Record<string, string> = {
 
 const pct = (v: number | null) => (v === null ? '–' : `${v}%`);
 
-export function Dashboard({data}: {data: Data}) {
+export function Dashboard({data, isDemo}: {data: Data; isDemo: boolean}) {
   const {attendance: a, fees: f, enquiries: e, messages: m} = data;
   const funnelRows = ENQUIRY_STAGES.map(s => ({id: s, stage: STAGE_LABEL[s], count: e.byStage[s]}));
   const funnelCols: TableColumn<(typeof funnelRows)[number]>[] = [
@@ -37,7 +37,7 @@ export function Dashboard({data}: {data: Data}) {
   const msgRows = m.byTemplate.map(([t, n]) => ({id: t, label: TEMPLATE_LABEL[t] ?? t, n}));
   const msgCols: TableColumn<(typeof msgRows)[number]>[] = [
     {key: 'label', header: 'Message', width: proportional(3)},
-    {key: 'n', header: 'Prepared', width: proportional(1), align: 'end'},
+    {key: 'n', header: isDemo ? 'Simulated' : 'Marked sent', width: proportional(1), align: 'end'},
   ];
   const chronicCols: TableColumn<(typeof a.chronic)[number]>[] = [
     {key: 'name', header: 'Student', width: proportional(3)},
@@ -51,7 +51,7 @@ export function Dashboard({data}: {data: Data}) {
         description={`${formatDate(data.today)} · ${data.students.active} active students${data.students.pendingConsent ? `, ${data.students.pendingConsent} waiting for guardian consent` : ''}`}
         actions={
           <>
-            <ActionButton label="Run fee reminder job" action="run-jobs" done={() => 'Fee reminders prepared. Check the outbox.'} />
+            <ActionButton label="Run fee reminder job" action="run-jobs" done={() => 'Done. New reminders are on the send list.'} />
             <Button label="Import students" href="/app/students/import" variant="secondary" />
             <Button label="Print QR sheet" href="/app/qr" variant="secondary" />
           </>
@@ -81,10 +81,10 @@ export function Dashboard({data}: {data: Data}) {
         <SectionCard title="Follow-up results (30 days)">
           <VStack gap={2}>
             <Text type="body">
-              {m.remindersSent} fee reminders were prepared for {m.remindedFamilies} families. {m.paidAfterReminder} of them paid afterwards ({formatINR(m.paidAfterReminderAmount)}).
+              {m.remindersSent} fee reminders for {m.remindedFamilies} families. {m.paidAfterReminder} of them paid afterwards ({formatINR(m.paidAfterReminderAmount)}).
             </Text>
             <Text type="supporting" color="secondary">
-              {m.total} WhatsApp messages prepared, estimated cost {formatINR(m.costPaise)} (simulated, nothing leaves the app). Absence-only messages keep this low.
+              {isDemo ? `${m.total} messages simulated, not sent.` : `${m.total} messages marked as sent by your team.`} {m.toSend} wait on the send list.
             </Text>
           </VStack>
         </SectionCard>
@@ -106,9 +106,11 @@ export function Dashboard({data}: {data: Data}) {
         </SectionCard>
       </Grid>
 
-      <HStack>
-        <Banner status="info" title="Demo institute" description="All names, phones and amounts are fictional. WhatsApp messages and UPI payments are simulated; nothing leaves this app." />
-      </HStack>
+      {isDemo && (
+        <HStack>
+          <Banner status="info" title="Demo institute" description="All names, phones and amounts are fictional. WhatsApp messages and UPI payments are simulated; nothing leaves this app." />
+        </HStack>
+      )}
     </VStack>
   );
 }

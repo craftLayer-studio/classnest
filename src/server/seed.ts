@@ -2,13 +2,14 @@ import { count, sql } from "drizzle-orm";
 import {
   absenceAlert,
   addDays,
+  consentRequest,
   feeReceipt,
   feeReminder,
   gstSplit,
   istDateKey,
   istInstant,
-  MESSAGE_COST,
   meetsOn,
+  messageExpiry,
   NOTICE_VERSION,
   parseDays,
   planInstalments,
@@ -74,6 +75,9 @@ const STUDENTS: [string, string, string, string][] = [
   ["Laksh Chouhan", "Class 10", "Bharat Chouhan", "Father"],
 ];
 
+/** Vihaan Gupta's father reads his messages in Hindi. */
+const HINDI_FAMILY = 2;
+
 const ENQUIRIES: [string, string, string, string, number, string, string][] = [
   // guardian, student, class, phone, courseIdx, stage, source
   ["Harish Verma", "Pranav Verma", "Class 10", "+919893100001", 0, "new", "poster_qr"],
@@ -123,6 +127,7 @@ export async function seedDemo(db: Db, now = Date.now()) {
       posterToken: DEMO.posterToken,
       graceDays: 5,
       lateFeePaise: 10000,
+      phone: DEMO.owner.phone,
       createdAt: new Date(now - 90 * 86_400_000),
     });
     const owner = "usr_demo_owner";
@@ -159,7 +164,14 @@ export async function seedDemo(db: Db, now = Date.now()) {
 
     const outboxRows: (typeof t.outbox.$inferInsert)[] = [];
     const msg = (template: TemplateName, to: string, body: string, when: Date) =>
-      outboxRows.push({ id: newId("msg"), orgId, channel: "whatsapp", category: TEMPLATE_CATEGORY[template], template, toPhone: to, body, costPaise: MESSAGE_COST[TEMPLATE_CATEGORY[template]], status: "simulated", createdAt: when });
+      outboxRows.push({ id: newId("msg"), orgId, channel: "whatsapp", category: TEMPLATE_CATEGORY[template], template, toPhone: to, body, costPaise: 0, status: "simulated", createdAt: when });
+
+    // Two families with old dues and two parents without an answer wait on the send list.
+    const toSend = (template: "fee_reminder" | "consent_request", key: string, m: { to: string; guardianId: string; studentId?: string; body: string }, when: Date) => {
+      const expires = messageExpiry(template, when.getTime());
+      outboxRows.push({ id: newId("msg"), orgId, channel: "whatsapp", category: TEMPLATE_CATEGORY[template], template, toPhone: m.to, body: m.body, costPaise: 0, status: "to_send", studentId: m.studentId ?? null, guardianId: m.guardianId, dedupeKey: key, expiresAt: expires === null ? null : new Date(expires), createdAt: when });
+    };
+    const yesterday = new Date(now - 86_400_000);
 
     let receiptSeq = 0;
     const roster: { id: string; batch: number; name: string; phone: string; updates: boolean; active: boolean }[] = [];
@@ -167,10 +179,11 @@ export async function seedDemo(db: Db, now = Date.now()) {
       const [name, grade, guardianName, relation] = STUDENTS[i];
       const gid = newId("gdn");
       const phone = `+9198${String(27000000 + i * 1371 + 105).padStart(8, "0")}`;
-      await tx.insert(t.guardians).values({ id: gid, orgId, name: guardianName, phone, relation, createdAt: new Date(now - 80 * 86_400_000) });
+      await tx.insert(t.guardians).values({ id: gid, orgId, name: guardianName, phone, relation, language: i === HINDI_FAMILY ? "hi" : null, createdAt: new Date(now - 80 * 86_400_000) });
       const pending = i === 22 || i === 23;
       const sid = newId("stu");
-      await tx.insert(t.students).values({ id: sid, orgId, guardianId: gid, name, grade, status: pending ? "pending_consent" : "active", cardToken: i === 0 ? "AARAV001" : newCardCode(), parentToken: i === 0 ? "demo-parent-aarav-Xk29Lq" : newToken(), createdAt: new Date(now - 75 * 86_400_000) });
+      const parentToken = i === 0 ? "demo-parent-aarav-Xk29Lq" : newToken();
+      await tx.insert(t.students).values({ id: sid, orgId, guardianId: gid, name, grade, status: pending ? "pending_consent" : "active", cardToken: i === 0 ? "AARAV001" : newCardCode(), parentToken, createdAt: new Date(now - 75 * 86_400_000) });
       const b = batchFor(grade, i);
       await tx.insert(t.enrolments).values({ id: newId("enr"), orgId, studentId: sid, batchId: batchIds[b], startDate: addDays(today, -75) });
       const updates = !pending && i !== 9 && i !== 15;
@@ -181,7 +194,9 @@ export async function seedDemo(db: Db, now = Date.now()) {
         await tx.insert(t.consentRecords).values(choices.map(([purpose, granted]) => ({ id: newId("con"), orgId, guardianId: gid, studentId: sid, purpose, granted, noticeVersion: NOTICE_VERSION, channel: "guardian_link" as const, createdAt: consentAt })));
         await tx.insert(t.consentRequests).values({ id: newId("crq"), orgId, guardianId: gid, studentId: sid, token: newToken(), completedAt: consentAt, createdAt: consentAt });
       } else {
-        await tx.insert(t.consentRequests).values({ id: newId("crq"), orgId, guardianId: gid, studentId: sid, token: i === 22 ? "demo-consent-Meher-4kPz" : newToken(), createdAt: new Date(now - 86_400_000) });
+        const request = { id: newId("crq"), token: i === 22 ? "demo-consent-Meher-4kPz" : newToken() };
+        await tx.insert(t.consentRequests).values({ ...request, orgId, guardianId: gid, studentId: sid, createdAt: yesterday });
+        toSend("consent_request", `consent:${request.id}`, { to: phone, guardianId: gid, studentId: sid, body: consentRequest({ student: name, institute: DEMO.name, link: `/consent/${request.token}` }) }, yesterday);
       }
       roster.push({ id: sid, batch: b, name, phone, updates, active: !pending });
 
@@ -191,6 +206,7 @@ export async function seedDemo(db: Db, now = Date.now()) {
       const plan = planInstalments({ total: c.feePaise, discount: i % 6 === 0 ? 200_000 : 0, count: c.instalments, firstDue, everyMonths: 1 });
       // Payment behaviour: defaulters are i in {2, 6, 13, 18}; partial payer 10.
       const defaulter = [2, 6, 13, 18].includes(i);
+      const unpaid: { due: string; amount: number }[] = [];
       for (const p of plan) {
         const isPast = p.dueDate <= today;
         let paid = 0;
@@ -203,6 +219,7 @@ export async function seedDemo(db: Db, now = Date.now()) {
         const reminders = isPast && paid < p.amount ? "D-3,D0,D+3,D+7" : isPast ? "D-3" : "";
         const late = isPast && paid < p.amount && p.dueDate < addDays(today, -5) ? 10000 : 0;
         await tx.insert(t.instalments).values({ id: insId, orgId, studentId: sid, courseId: courseIds[batchDefs[b].course], seq: p.seq, dueDate: p.dueDate, amountPaise: p.amount, paidPaise: paid, lateFeePaise: late, remindersSent: reminders });
+        if (isPast && !pending && paid < p.amount) unpaid.push({ due: p.dueDate, amount: p.amount - paid + late });
         if (paid > 0) {
           // Most families got the D-3 reminder before paying, so the dashboard can show follow-up results.
           if (updates && rand() < 0.7) msg("fee_reminder", phone, feeReminder({ student: name, amount: p.amount, due: p.dueDate, institute: DEMO.name, link: "/p/…", overdue: false }), at(addDays(p.dueDate, -3), 600));
@@ -217,6 +234,11 @@ export async function seedDemo(db: Db, now = Date.now()) {
         if (isPast && paid < p.amount && updates) {
           msg("fee_reminder", phone, feeReminder({ student: name, amount: p.amount - paid, due: p.dueDate, institute: DEMO.name, link: "/p/…", overdue: true }), at(addDays(p.dueDate, 3), 600));
         }
+      }
+      if (i === HINDI_FAMILY || i === 6) {
+        const total = unpaid.reduce((sum, u) => sum + u.amount, 0);
+        const body = feeReminder({ student: name, amount: total, due: unpaid[0].due, institute: DEMO.name, link: `/p/${parentToken}`, overdue: true }, i === HINDI_FAMILY ? "hi" : "en");
+        toSend("fee_reminder", `fees:${gid}:${addDays(today, -1)}`, { to: phone, guardianId: gid, body }, yesterday);
       }
     }
     await tx.update(t.orgs).set({ receiptSeq }).where(sql`id = ${orgId}`);

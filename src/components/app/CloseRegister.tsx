@@ -50,7 +50,7 @@ export function CloseRegister({batchId}: {batchId: string}) {
   async function confirm(p: Preview) {
     const done = await run('close-register', {batchId, confirmedAbsent: p.absent.map(s => s.id), classHeld: held}, r => {
       const call = r.withoutConsent ? ` ${r.withoutConsent} without WhatsApp consent: please call.` : '';
-      return `Register closed. ${r.markedAbsent} marked absent, ${r.messagesPrepared} parent messages prepared (simulated, not sent).${call}`;
+      return `Register closed. ${r.markedAbsent} marked absent, ${r.messagesPrepared} messages are on the send list.${call}`;
     });
     if (done) setPreview(null);
     else await load(); // Someone checked in or closed it meanwhile: show the current names.

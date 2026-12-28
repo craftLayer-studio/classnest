@@ -1,6 +1,7 @@
 import { and, count, desc, eq, inArray, ne } from "drizzle-orm";
-import { isDateKey, istDateKey, normalizeIndianPhone, planInstalments, type DateKey, type Paise } from "@/domain";
+import { isDateKey, istDateKey, normalizeIndianPhone, planInstalments, type DateKey, type Language, type Paise } from "@/domain";
 import { attendance, batches, consentRequests, courses, enquiries, enrolments, guardians, instalments, marks, payments, students } from "../db/schema";
+import { forgetMessages } from "../adapters/messaging";
 import { guardianConsent, guardianConsentMap, sendConsentRequest } from "./consent";
 import { newCardCode, newId, newToken, notFound, requireRole, StoreError, type Ctx, type Q } from "./core";
 
@@ -119,6 +120,12 @@ export async function getStudentRecord(q: Q, orgId: string, studentId: string) {
   return row ?? notFound("Student");
 }
 
+/** A payment, a reminder and an erasure in the same family wait for each other. Taken after the student row, before the institute. */
+export async function lockGuardian(tx: Q, orgId: string, guardianId: string) {
+  const [g] = await tx.select().from(guardians).where(and(eq(guardians.id, guardianId), eq(guardians.orgId, orgId))).for("no key update");
+  return g ?? notFound("Guardian");
+}
+
 export async function studentDetail(ctx: Ctx, studentId: string) {
   requireRole(ctx, "owner", "staff");
   const { s, g } = await getStudentRecord(ctx.db, ctx.orgId, studentId);
@@ -144,7 +151,9 @@ export async function deleteStudent(ctx: Ctx, studentId: string) {
     const own = and(eq(students.id, studentId), eq(students.orgId, ctx.orgId));
     // `recordPayment` takes the same lock, so a payment that is being recorded right now is counted below.
     await tx.select({ id: students.id }).from(students).where(own).for("update");
-    await getStudentRecord(tx, ctx.orgId, studentId);
+    const { s, g } = await getStudentRecord(tx, ctx.orgId, studentId);
+    await lockGuardian(tx, ctx.orgId, g.id);
+    await forgetMessages(tx, ctx.orgId, [{ studentId, phone: g.phone, name: s.name }], new Date(ctx.now));
     await tx
       .update(enquiries)
       .set({ guardianName: "Erased", studentName: "Erased", phone: "", note: "", studentId: null, updatedAt: new Date(ctx.now) })
@@ -163,9 +172,17 @@ export async function deleteStudent(ctx: Ctx, studentId: string) {
   });
 }
 
+/** The language in which messages to this parent are written. Null: the language of the institute. */
+export async function setGuardianLanguage(ctx: Ctx, studentId: string, language: Language | null) {
+  requireRole(ctx, "owner", "staff");
+  const { g } = await getStudentRecord(ctx.db, ctx.orgId, studentId);
+  await ctx.db.update(guardians).set({ language }).where(and(eq(guardians.id, g.id), eq(guardians.orgId, ctx.orgId)));
+  return { language };
+}
+
 export async function resendConsent(ctx: Ctx, studentId: string) {
   requireRole(ctx, "owner", "staff");
   const { s } = await getStudentRecord(ctx.db, ctx.orgId, studentId);
-  await sendConsentRequest(ctx.db, { orgId: ctx.orgId, guardianId: s.guardianId, studentId, at: ctx.now, baseUrl: ctx.baseUrl });
-  return { sent: true };
+  await ctx.db.transaction((tx) => sendConsentRequest(tx, { orgId: ctx.orgId, guardianId: s.guardianId, studentId, at: ctx.now, baseUrl: ctx.baseUrl }));
+  return { prepared: true };
 }

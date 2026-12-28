@@ -1,4 +1,4 @@
-import { ENQUIRY_STAGES, parseClock, parseDays } from "@/domain";
+import { ENQUIRY_STAGES, LANGUAGES, parseClock, parseDays } from "@/domain";
 import { apiCtx } from "@/server/context";
 import { BadRequest, bool, handle, int, num, oneOf, optStr, paise, readBody, str, strList } from "@/server/http";
 import { importInput, MAX_IMPORT_BODY } from "@/server/import-body";
@@ -47,6 +47,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
         });
       case "resend-consent":
         return store.resendConsent(ctx, str(b, "studentId"));
+      case "guardian-language":
+        return store.setGuardianLanguage(ctx, str(b, "studentId"), b.language === "" ? null : oneOf(b, "language", LANGUAGES));
       case "delete-student":
         return store.deleteStudent(ctx, str(b, "studentId"));
       case "import-preview":
@@ -55,6 +57,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
         return store.runImport(ctx, importInput(b));
       case "import-undo":
         return store.undoImport(ctx, str(b, "importId"));
+      case "import-consent":
+        return store.prepareImportConsent(ctx, str(b, "importId"));
 
       // Fees
       case "payment":
@@ -68,6 +72,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       case "run-reminders":
         store.requireRole(ctx, "owner", "staff");
         return store.reminderSweep(ctx.db, ctx.orgId, ctx.now, ctx.baseUrl);
+
+      // Send list
+      case "message-open":
+        return store.openMessage(ctx, str(b, "messageId"));
+      case "message-mark":
+        return store.markMessage(ctx, str(b, "messageId"), oneOf(b, "mark", store.MESSAGE_MARKS));
 
       // Courses and timetable
       case "course":
@@ -132,6 +142,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
           alertMode: b.alertMode === undefined ? undefined : oneOf(b, "alertMode", ["absence_only", "all"] as const),
           graceDays: b.graceDays === undefined ? undefined : int(b, "graceDays"),
           lateFeePaise: b.lateFee === undefined ? undefined : paise(b, "lateFee"),
+          phone: b.phone === "" ? null : optStr(b, "phone", 20),
+          language: b.language === undefined ? undefined : oneOf(b, "language", LANGUAGES),
         });
       case "run-jobs":
         store.requireRole(ctx, "owner");

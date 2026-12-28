@@ -4,7 +4,7 @@ import { addDays, onlyMapped, readStudentSheet } from "@/domain";
 import * as t from "../db/schema";
 import { DEMO } from "../seed";
 import { at, BASE, NOW, TODAY, setUpDemoWorld, type World } from "./test-world";
-import { defaulterList, deleteStudent, feeOverview, listImports, openingDues, parentPage, previewImport, recordPayment, reminderSweep, runImport, sendAllDefaulterReminders, sendFeeReminder, startOpeningReminders, submitConsent, undoImport, StoreError, type Ctx, type ImportInput } from ".";
+import { defaulterList, deleteStudent, feeOverview, listImports, openingDues, parentPage, prepareImportConsent, previewImport, recordPayment, reminderSweep, runImport, sendAllDefaulterReminders, sendFeeReminder, sendList, startOpeningReminders, submitConsent, undoImport, StoreError, type Ctx, type ImportInput } from ".";
 
 const world = setUpDemoWorld();
 let w: World;
@@ -164,6 +164,33 @@ describe("reminders for opening dues", () => {
     const { importId } = await importNow(TEXT);
     const [om] = await importedBy(importId!);
     expect((await parentPage(w.db, om.parentToken, NOW))!.fees).toMatchObject({ dueNow: 700_000, instalments: [{ kind: "opening" }] });
+  });
+});
+
+describe("consent links for an import", () => {
+  const TEXT = `${HEAD}\nOm Sen\t9810000001\t10\nIra Sen\t9810000001\t10`;
+  const links = async () => (await sendList(w.staff)).toSend.filter((m) => m.phone === "+919810000001");
+
+  it("puts one link per student on the send list, and none on a second tap", async () => {
+    const { importId } = await importNow(TEXT);
+    expect((await listImports(w.staff))[0].toAsk).toBe(2);
+    expect(await prepareImportConsent(w.staff, importId!)).toEqual({ prepared: 2 });
+    expect(await prepareImportConsent(w.staff, importId!)).toEqual({ prepared: 0 });
+    expect((await listImports(w.staff))[0].toAsk).toBe(0);
+    const items = await links();
+    expect(items.map((m) => m.student).sort()).toEqual(["Ira Sen", "Om Sen"]);
+    const token = items.find((m) => m.student === "Om Sen")!.body.match(/consent\/([\w-]+)/)![1];
+    expect(await submitConsent(w.db, token, { child_data: true, service_updates: true, marketing: false }, NOW)).toEqual({ activated: true });
+    expect((await links()).map((m) => m.student)).toEqual(["Ira Sen"]);
+  });
+
+  it("leave the list, and the names leave the texts, when the import is undone", async () => {
+    const { importId } = await importNow(TEXT);
+    await prepareImportConsent(w.staff, importId!);
+    await undoImport(w.owner, importId!);
+    expect(await links()).toHaveLength(0);
+    const rows = await w.db.select().from(t.outbox).where(eq(t.outbox.toPhone, "+919810000001"));
+    expect(rows.map((m) => [m.status, m.body])).toEqual([["expired", "Erased"], ["expired", "Erased"]]);
   });
 });
 

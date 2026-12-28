@@ -34,7 +34,7 @@ const NAV: {href: string; label: string; icon: typeof ChartBarIcon; roles: Role[
   {href: '/app/fees', label: 'Fees & defaulters', icon: BanknotesIcon, roles: ['owner', 'staff']},
   {href: '/app/tests', label: 'Tests & marks', icon: DocumentChartBarIcon, roles: ['owner', 'staff', 'teacher']},
   {href: '/app/enquiries', label: 'Enquiries', icon: FunnelIcon, roles: ['owner', 'staff']},
-  {href: '/app/messages', label: 'WhatsApp outbox', icon: ChatBubbleLeftRightIcon, roles: ['owner', 'staff']},
+  {href: '/app/messages', label: 'Send list', icon: ChatBubbleLeftRightIcon, roles: ['owner', 'staff']},
 ];
 
 const OWNER_NAV = [
@@ -42,7 +42,7 @@ const OWNER_NAV = [
   {href: '/app/settings', label: 'Settings', icon: Cog6ToothIcon},
 ];
 
-export function StaffShell({children, org, user, role, isDemo}: {children: ReactNode; org: string; user: string; role: Role; isDemo: boolean}) {
+export function StaffShell({children, org, user, role, isDemo, toSend}: {children: ReactNode; org: string; user: string; role: Role; isDemo: boolean; toSend: number}) {
   const path = usePathname();
   const router = useRouter();
   const selected = (href: string) => (href === '/app' ? path === '/app' : path.startsWith(href));
@@ -75,7 +75,14 @@ export function StaffShell({children, org, user, role, isDemo}: {children: React
           }>
           <SideNavSection title="Menu" isHeaderHidden>
             {NAV.filter(n => n.roles.includes(role)).map(n => (
-              <SideNavItem key={n.href} label={n.label} icon={n.icon} href={n.href} isSelected={selected(n.href)} />
+              <SideNavItem
+                key={n.href}
+                label={n.label}
+                icon={n.icon}
+                href={n.href}
+                isSelected={selected(n.href)}
+                endContent={n.href === '/app/messages' && toSend > 0 ? <Badge label={String(toSend)} variant="warning" /> : undefined}
+              />
             ))}
           </SideNavSection>
           {isDemo && (

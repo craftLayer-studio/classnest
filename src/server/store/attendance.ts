@@ -74,6 +74,15 @@ async function setMark(q: Q, p: { orgId: string; studentId: string; batchId: str
   return { changed: true, id: row.id };
 }
 
+const absenceKey = (studentId: string, batchId: string, date: string) => `absence:${studentId}:${batchId}:${date}`;
+const arrivalKey = (attendanceId: string) => `arrival:${attendanceId}`;
+
+/** The mark was corrected. A message that nobody opened leaves the send list and no longer counts as the message of the day. */
+async function withdrawAlert(q: Q, orgId: string, key: string, attendanceId: string, now: number) {
+  const taken = await messaging().withdraw(q, { orgId, key }, new Date(now));
+  if (taken > 0) await q.update(attendance).set({ alertSent: false }).where(and(eq(attendance.id, attendanceId), eq(attendance.orgId, orgId)));
+}
+
 function requireActive(student: { name: string; status: string }) {
   if (student.status !== "active") throw new StoreError(409, `${student.name} is not active yet (guardian consent pending)`);
 }
@@ -94,12 +103,14 @@ async function markPresent(q: Q, org: Org, student: { id: string; name: string; 
   }
   const date = istDateKey(now);
   const res = await setMark(q, { orgId: org.id, studentId: student.id, batchId: batch.id, date, status: "present", source, at: now });
+  if (res.changed) await withdrawAlert(q, org.id, absenceKey(student.id, batch.id, date), res.id, now);
   // Arrival alerts are an opt-in add-on (alert mode "all"); absence-only is the default.
   if (res.changed && shouldAlert(org.alertMode, "present")) {
     const consent = (await guardianConsentMap(q, org.id, [student.guardianId])).get(student.guardianId)!;
     if (consent.service_updates) {
       const [g] = await q.select().from(guardians).where(eq(guardians.id, student.guardianId));
-      await messaging().send(q, { orgId: org.id, template: "arrival_alert", to: g.phone, body: arrivalAlert({ student: student.name, batch: batch.name, institute: org.name, time: formatClock(istMinuteOfDay(now)) }) }, new Date(now));
+      const body = arrivalAlert({ student: student.name, batch: batch.name, institute: org.name, time: formatClock(istMinuteOfDay(now)) }, g.language ?? org.language);
+      await messaging().prepare(q, [{ orgId: org.id, template: "arrival_alert", key: arrivalKey(res.id), to: g.phone, studentId: student.id, guardianId: g.id, body }], new Date(now));
       await q.update(attendance).set({ alertSent: true }).where(eq(attendance.id, res.id));
     }
   }
@@ -146,7 +157,10 @@ export async function staffMark(ctx: Ctx, p: { batchId: string; studentId: strin
     return ctx.db.transaction((tx) => markPresent(tx, org, student, "staff", ctx.now, [batch], batch.id));
   }
   requireActive(student);
-  await setMark(ctx.db, { orgId: ctx.orgId, studentId: p.studentId, batchId: p.batchId, date: istDateKey(ctx.now), status: "absent", source: "staff", at: ctx.now });
+  await ctx.db.transaction(async (tx) => {
+    const res = await setMark(tx, { orgId: ctx.orgId, studentId: p.studentId, batchId: p.batchId, date: istDateKey(ctx.now), status: "absent", source: "staff", at: ctx.now });
+    if (res.changed) await withdrawAlert(tx, ctx.orgId, arrivalKey(res.id), res.id, ctx.now);
+  });
   return { student: student.name, status: "absent" };
 }
 
@@ -157,7 +171,7 @@ async function loadRegister(q: Q, ctx: Ctx, batchId: string) {
   if (!meetsOn(toSlot(batch), date)) throw new StoreError(409, `${batch.name} does not meet today`);
   if (!classStarted(toSlot(batch), ctx.now)) throw new StoreError(409, `${batch.name} has not started yet`);
   const rows = await q
-    .select({ id: students.id, name: students.name, guardianId: students.guardianId, phone: guardians.phone, mark: attendance })
+    .select({ id: students.id, name: students.name, guardianId: students.guardianId, phone: guardians.phone, language: guardians.language, mark: attendance })
     .from(enrolments)
     .innerJoin(students, eq(students.id, enrolments.studentId))
     .innerJoin(guardians, eq(guardians.id, students.guardianId))
@@ -208,11 +222,13 @@ export async function closeRegister(ctx: Ctx, p: { batchId: string; confirmedAbs
     for (const row of [...added, ...confirmed]) {
       const s = r.absent.find((x) => x.id === row.studentId)!;
       if (!s.canMessage) withoutConsent++;
-      else if (!row.alertSent) {
-        await messaging().send(tx, { orgId: ctx.orgId, template: "absence_alert", to: s.phone, body: absenceAlert({ student: s.name, batch: r.batch.name, startMin: r.batch.startMin, institute: org.name, date: r.date }) }, at);
-        await tx.update(attendance).set({ alertSent: true }).where(eq(attendance.id, row.id));
-        messagesPrepared++;
-      }
+      if (row.alertSent) continue;
+      // Without consent the send list shows a call button for the same item.
+      const body = absenceAlert({ student: s.name, batch: r.batch.name, startMin: r.batch.startMin, institute: org.name, date: r.date, phone: org.phone }, s.language ?? org.language);
+      const added = await messaging().prepare(tx, [{ orgId: ctx.orgId, template: "absence_alert", key: absenceKey(s.id, r.batch.id, r.date), to: s.phone, studentId: s.id, guardianId: s.guardianId, body }], at);
+      if (!s.canMessage || added.length === 0) continue;
+      await tx.update(attendance).set({ alertSent: true }).where(eq(attendance.id, row.id));
+      messagesPrepared++;
     }
     return { markedAbsent: added.length + confirmed.length, messagesPrepared, withoutConsent };
   });

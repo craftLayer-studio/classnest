@@ -53,7 +53,7 @@ export function DemoBooking({token, org, courses, slots}: {token: string; org: {
             title={done.demo ? `Demo class booked: ${formatDate(done.demo.date)} at ${formatClock(done.demo.startMin)}` : 'Enquiry received'}
             description={done.demo ? `${done.demo.batch}. Please note the date and time.` : 'The institute will call you about timings and fees.'}
           />
-          {org.isDemo && <Text type="supporting" color="secondary">Demo: messages are simulated and appear in the staff WhatsApp outbox.</Text>}
+          {org.isDemo && <Text type="supporting" color="secondary">Demo: no message is sent. It appears on the send list of the staff.</Text>}
         </VStack>
       </PublicShell>
     );

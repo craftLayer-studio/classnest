@@ -40,8 +40,8 @@ export function AdmitForm({batches, today, onDone, enquiry}: {batches: BatchOpti
   async function submit() {
     const body = {name, grade, guardianName, guardianPhone: phone, relation, batchIds: picked, discount, firstDue, isMinor};
     const r = enquiry
-      ? await run('admit-enquiry', {enquiryId: enquiry.id, batchIds: picked, discount, firstDue}, () => 'Admitted. The consent link is in the outbox (simulated, not sent).')
-      : await run('admit', body, () => 'Student added. The consent link is in the outbox (simulated, not sent).');
+      ? await run('admit-enquiry', {enquiryId: enquiry.id, batchIds: picked, discount, firstDue}, () => 'Admitted. The consent link is on the send list.')
+      : await run('admit', body, () => 'Student added. The consent link is on the send list.');
     if (r) onDone?.();
   }
 
@@ -75,7 +75,7 @@ export function AdmitForm({batches, today, onDone, enquiry}: {batches: BatchOpti
         <DateInput label="First instalment due" value={iso(firstDue)} onChange={v => setFirstDue(v ?? today)} width="100%" />
       </Grid>
       <Text type="supporting" color="secondary">
-        Instalments follow each course&apos;s fee plan, a month apart. A consent link for the guardian is prepared in the WhatsApp outbox (simulated); the student becomes active once they agree.
+        Instalments follow each course&apos;s fee plan, a month apart. A consent link for the guardian is put on the send list; the student becomes active once they agree.
       </Text>
       {error && <Banner status="error" title={error} />}
       <HStack gap={2}>

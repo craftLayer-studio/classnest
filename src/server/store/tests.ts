@@ -79,29 +79,35 @@ export async function saveMarks(ctx: Ctx, testId: string, entries: { studentId: 
   return { saved: entries.length };
 }
 
-/** Publish results: each opted-in guardian gets a WhatsApp link to the report card. */
+/** Publish results: a WhatsApp message with the report card link is prepared for each opted-in guardian. */
 export async function publishTest(ctx: Ctx, testId: string) {
   requireRole(ctx, "owner", "teacher");
   const { t } = await getTest(ctx, testId);
   const org = await getOrg(ctx.db, ctx.orgId);
   const rows = await ctx.db
-    .select({ name: students.name, parentToken: students.parentToken, guardianId: students.guardianId, phone: guardians.phone })
+    .select({ id: students.id, name: students.name, parentToken: students.parentToken, guardianId: students.guardianId, phone: guardians.phone, language: guardians.language })
     .from(marks)
     .innerJoin(students, eq(students.id, marks.studentId))
     .innerJoin(guardians, eq(guardians.id, students.guardianId))
     .where(and(eq(marks.testId, t.id), eq(marks.orgId, ctx.orgId)));
   if (rows.length === 0) throw new StoreError(409, "Enter marks before publishing");
   const consent = await guardianConsentMap(ctx.db, ctx.orgId, [...new Set(rows.map((r) => r.guardianId))]);
+  const optedIn = rows.filter((r) => consent.get(r.guardianId)?.service_updates);
+  const messages = optedIn.map((r) => ({
+    orgId: ctx.orgId,
+    template: "report_card" as const,
+    key: `report:${t.id}:${r.id}`,
+    to: r.phone,
+    studentId: r.id,
+    guardianId: r.guardianId,
+    body: reportCardMessage({ student: r.name, test: t.name, institute: org.name, link: `${ctx.baseUrl}/p/${r.parentToken}` }, r.language ?? org.language),
+  }));
   let sent = 0;
   await ctx.db.transaction(async (tx) => {
-    for (const r of rows) {
-      if (!consent.get(r.guardianId)?.service_updates) continue;
-      await messaging().send(tx, { orgId: ctx.orgId, template: "report_card", to: r.phone, body: reportCardMessage({ student: r.name, test: t.name, institute: org.name, link: `${ctx.baseUrl}/p/${r.parentToken}` }) }, new Date(ctx.now));
-      sent++;
-    }
+    sent = (await messaging().prepare(tx, messages, new Date(ctx.now))).length;
     await tx.update(tests).set({ publishedAt: new Date(ctx.now) }).where(eq(tests.id, t.id));
   });
-  return { sent, skipped: rows.length - sent };
+  return { sent, skipped: rows.length - optedIn.length };
 }
 
 /** Report card rows for one student: every published test in their batches with score, rank and class average. */

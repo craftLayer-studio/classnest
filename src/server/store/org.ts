@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { isValidVpa } from "@/domain";
+import { isValidVpa, normalizeIndianPhone, type Language } from "@/domain";
 import { orgs, users } from "../db/schema";
 import { notFound, requireRole, StoreError, type Ctx, type Q } from "./core";
 
@@ -25,6 +25,9 @@ export interface SettingsInput {
   alertMode?: "absence_only" | "all";
   graceDays?: number;
   lateFeePaise?: number;
+  /** Number parents call, printed in messages. Null removes it. */
+  phone?: string | null;
+  language?: Language;
 }
 
 const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
@@ -35,7 +38,9 @@ export async function updateSettings(ctx: Ctx, input: SettingsInput) {
   if (input.gstin && !GSTIN_RE.test(input.gstin)) throw new StoreError(400, "GSTIN must be 15 characters, for example 23ABCDE1234F1Z5");
   if (input.graceDays !== undefined && (!Number.isInteger(input.graceDays) || input.graceDays < 0 || input.graceDays > 60)) throw new StoreError(400, "Grace period must be 0 to 60 days");
   if (input.lateFeePaise !== undefined && (!Number.isInteger(input.lateFeePaise) || input.lateFeePaise < 0 || input.lateFeePaise > 1_000_000)) throw new StoreError(400, "Late fee must be ₹0 to ₹10,000");
-  const patch = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
+  const phone = input.phone ? normalizeIndianPhone(input.phone) : input.phone;
+  if (input.phone && !phone) throw new StoreError(400, "Enter the 10-digit mobile number that parents can call");
+  const patch = Object.fromEntries(Object.entries({ ...input, phone }).filter(([, v]) => v !== undefined));
   if (Object.keys(patch).length === 0) return getOrg(ctx.db, ctx.orgId);
   await ctx.db.update(orgs).set(patch).where(eq(orgs.id, ctx.orgId));
   return getOrg(ctx.db, ctx.orgId);

@@ -63,7 +63,7 @@ export function Fees({isOwner, graceDays, lateFee, defaulters, upcoming, recent,
         r.remindersOff ? (
           <Badge label="Old dues, reminders off" variant="neutral" />
         ) : r.canMessage ? (
-          <ActionButton label="Prepare reminder" size="sm" action="remind" body={{studentId: r.id}} done={() => `Reminder for ${r.guardianName} is in the outbox (simulated, not sent)`} />
+          <ActionButton label="Prepare reminder" size="sm" action="remind" body={{studentId: r.id}} done={x => (x.prepared ? `Reminder for ${r.guardianName} is on the send list` : `Today's reminder for ${r.guardianName} is already on the send list, sent or skipped`)} />
         ) : (
           <HStack gap={1} vAlign="center"><Badge label="No WhatsApp consent" variant="neutral" /><Button label="Call" size="sm" href={`tel:${r.phone}`} variant="ghost" /></HStack>
         ),
@@ -84,11 +84,11 @@ export function Fees({isOwner, graceDays, lateFee, defaulters, upcoming, recent,
     <VStack gap={6}>
       <PageHeader
         title="Fees and defaulters"
-        description={`Defaulters are students with an instalment more than ${graceDays} days overdue. Reminders are prepared automatically at D-3, D0, D+3 and D+7 (simulated).`}
+        description={`Defaulters are students with an instalment more than ${graceDays} days overdue. A reminder is put on the send list 3 days before, on the due date, and 3 and 7 days after it: one a day for each family.`}
         actions={
           <>
-            <ActionButton label="Prepare reminders for all defaulters" variant="primary" action="remind-all" done={r => `${r.sent} reminders are in the outbox (simulated, not sent). ${r.skipped} need a call (no WhatsApp consent)`} />
-            <ActionButton label="Run scheduled reminders now" action="run-reminders" done={r => `${r.sent} scheduled reminders prepared (simulated, not sent), ${r.lateFees} late fees applied`} />
+            <ActionButton label="Prepare reminders for all defaulters" variant="primary" action="remind-all" done={r => `${r.sent} reminders are on the send list. ${r.skipped} families need a call (no WhatsApp consent)`} />
+            <ActionButton label="Run scheduled reminders now" action="run-reminders" done={r => `${r.sent} reminders are on the send list, ${r.calls} families need a call, ${r.lateFees} late fees added`} />
           </>
         }
       />

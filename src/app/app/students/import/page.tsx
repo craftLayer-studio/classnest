@@ -13,7 +13,7 @@ export default async function ImportPage() {
       isDemo={org.isDemo}
       today={istDateKey(ctx.now)}
       batches={batches.map((b) => ({ id: b.id, name: b.name }))}
-      past={past.map((p) => ({ id: p.id, fileName: p.fileName, created: p.createdCount, status: p.status, canUndo: p.canUndo, at: p.createdAt.getTime() }))}
+      past={past.map((p) => ({ id: p.id, fileName: p.fileName, created: p.createdCount, status: p.status, canUndo: p.canUndo, toAsk: p.toAsk, at: p.createdAt.getTime() }))}
     />
   );
 }

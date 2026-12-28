@@ -15,6 +15,13 @@
       "when": 1798497322450,
       "tag": "0001_student_import",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798498100798,
+      "tag": "0002_send_list",
+      "breakpoints": true
     }
   ]
 }

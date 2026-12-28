@@ -38,7 +38,7 @@ import {SAMPLE_SHEET} from './import-sample';
 
 type Preview = Awaited<ReturnType<typeof previewImport>>;
 type Result = Awaited<ReturnType<typeof runImport>>;
-type Past = {id: string; fileName: string; created: number; status: string; canUndo: boolean; at: number};
+type Past = {id: string; fileName: string; created: number; status: string; canUndo: boolean; toAsk: number; at: number};
 type Options = {columns: (ImportField | null)[]; batchFor: Record<string, string>; defaultBatchId: string; newFeesFrom: string};
 
 const SKIP = 'skip';
@@ -207,6 +207,20 @@ function PreviewRows({preview: p, newFeesFrom}: {preview: Preview; newFeesFrom: 
   );
 }
 
+/** One consent link per new student, on the send list. Nothing is sent from here. */
+function AskConsent({importId, count}: {importId: string; count: number}) {
+  return (
+    <ActionButton
+      label="Prepare consent links"
+      variant="primary"
+      action="import-consent"
+      body={{importId}}
+      confirmText={`Put ${count === 1 ? '1 consent link' : `${count} consent links`} on the send list? You then send them one by one from your WhatsApp.`}
+      done={r => (r.prepared ? `${r.prepared} consent links are on the send list` : 'All consent links are on the send list already')}
+    />
+  );
+}
+
 function DoneStep({result, sheet, onAgain}: {result: Result; sheet: ReturnType<typeof onlyMapped>; onAgain: () => void}) {
   return (
     <SectionCard title={result.created > 0 ? `${students(result.created)} added` : 'No new students'}>
@@ -225,7 +239,8 @@ function DoneStep({result, sheet, onAgain}: {result: Result; sheet: ReturnType<t
           />
         )}
         <HStack gap={2} wrap="wrap">
-          <Button label="See who owes what" variant="primary" href="/app/fees" />
+          {result.importId && <AskConsent importId={result.importId} count={result.created} />}
+          <Button label="See who owes what" href="/app/fees" />
           <Button label="Open students" href="/app/students" />
           <Button label="Import another sheet" variant="ghost" onClick={onAgain} />
         </HStack>
@@ -335,16 +350,19 @@ export function ImportStudents({isDemo, today, batches, past}: {isDemo: boolean;
                 label={`${students(p.created)} from ${p.fileName}`}
                 description={`${formatInstant(p.at)}${p.status === 'undone' ? ' · undone' : ''}`}
                 endContent={
-                  p.canUndo ? (
-                    <ActionButton
-                      label="Undo"
-                      size="sm"
-                      action="import-undo"
-                      body={{importId: p.id}}
-                      confirmText={`Remove the ${students(p.created)} of this import and their dues? This works for 24 hours, while they have no payment and no attendance.`}
-                      done={r => `${students(Number(r.removed))} removed`}
-                    />
-                  ) : undefined
+                  <HStack gap={2} wrap="wrap" hAlign="end">
+                    {p.toAsk > 0 && result?.importId !== p.id && <AskConsent importId={p.id} count={p.toAsk} />}
+                    {p.canUndo && (
+                      <ActionButton
+                        label="Undo"
+                        size="sm"
+                        action="import-undo"
+                        body={{importId: p.id}}
+                        confirmText={`Remove the ${students(p.created)} of this import and their dues? This works for 24 hours, while they have no payment and no attendance.`}
+                        done={r => `${students(Number(r.removed))} removed`}
+                      />
+                    )}
+                  </HStack>
                 }
               />
             ))}

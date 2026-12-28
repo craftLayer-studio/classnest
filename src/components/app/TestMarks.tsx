@@ -38,7 +38,7 @@ export function TestMarks({test, batchName, average, rows, canPublish}: {test: {
         actions={
           <>
             <Button label="Save marks" variant="primary" isLoading={busy} onClick={() => run('marks', {testId: test.id, entries: rows.map(r => ({studentId: r.studentId, score: scores[r.studentId] ?? null}))}, () => 'Marks saved, ranks updated')} />
-            {canPublish && <ActionButton label={test.published ? 'Prepare report-card messages again' : 'Publish report cards'} action="publish" body={{testId: test.id}} done={r => `Published. ${r.sent} report-card messages prepared (simulated, not sent); ${r.skipped} parents not opted in`} />}
+            {canPublish && <ActionButton label={test.published ? 'Prepare report-card messages again' : 'Publish report cards'} action="publish" body={{testId: test.id}} done={r => `Published. ${r.sent} new messages are on the send list; ${r.skipped} parents not opted in`} />}
           </>
         }
       />

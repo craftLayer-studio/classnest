@@ -10,13 +10,14 @@ import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
 import {Link} from '@astryxdesign/core/Link';
 import {NumberInput} from '@astryxdesign/core/NumberInput';
+import {Selector} from '@astryxdesign/core/Selector';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {Table, proportional} from '@astryxdesign/core/Table';
 import type {TableColumn} from '@astryxdesign/core/Table';
 import {useToast} from '@astryxdesign/core/Toast';
-import {attendancePercent, formatDate, formatINR, formatInstant, formatPhone, PURPOSE_LABEL, type ConsentPurpose} from '@/domain';
+import {attendancePercent, formatDate, formatINR, formatInstant, formatPhone, LANGUAGE_LABEL, LANGUAGES, PURPOSE_LABEL, type ConsentPurpose, type Language} from '@/domain';
 import {post} from '@/lib/api';
 import {ActionButton, PageHeader, SectionCard, useAction} from '../ui';
 import {QrImage} from '../QrImage';
@@ -41,6 +42,8 @@ type Pay = {
   reference: string | null;
   at: number;
 }
+
+const INSTITUTE_LANGUAGE = 'institute';
 
 const INST_BADGE: Record<string, {label: string; variant: 'success' | 'neutral' | 'warning' | 'error' | 'info'}> = {
   paid: {label: 'Paid', variant: 'success'},
@@ -109,7 +112,7 @@ function EraseStudent({student: s, receipts}: {student: {id: string; name: strin
 export function StudentDetail(props: {
   role: string;
   student: {id: string; name: string; grade: string; status: string; isMinor: boolean; cardToken: string; section: string | null; admissionNo: string | null; joinedOn: string | null};
-  guardian: {name: string; phone: string; relation: string};
+  guardian: {name: string; phone: string; relation: string; language: Language | null};
   batches: string[];
   consent: Record<ConsentPurpose, boolean>;
   history: {id: string; purpose: ConsentPurpose; granted: boolean; channel: string; notice: string; at: number}[];
@@ -120,6 +123,7 @@ export function StudentDetail(props: {
   cardQr: string;
 }) {
   const {student: s, guardian: g, consent} = props;
+  const {run, error} = useAction();
   const due = props.instalments.filter(i => i.status !== 'upcoming').reduce((t, i) => t + i.outstanding, 0);
   const instCols: TableColumn<Inst>[] = [
     {key: 'label', header: '#', width: proportional(1)},
@@ -151,12 +155,12 @@ export function StudentDetail(props: {
         actions={
           <>
             <Button label="Parent page" href={props.parentUrl} target="_blank" />
-            {s.status === 'pending_consent' && <ActionButton label="Prepare consent link again" action="resend-consent" body={{studentId: s.id}} done={() => 'A new consent link is in the outbox (simulated, not sent)'} />}
-            {due > 0 && consent.service_updates && <ActionButton label="Prepare fee reminder" action="remind" body={{studentId: s.id}} done={() => 'Reminder is in the outbox (simulated, not sent)'} />}
+            {s.status === 'pending_consent' && <ActionButton label="Prepare consent link again" action="resend-consent" body={{studentId: s.id}} done={() => 'A new consent link is on the send list'} />}
+            {due > 0 && consent.service_updates && <ActionButton label="Prepare fee reminder" action="remind" body={{studentId: s.id}} done={r => (r.prepared ? 'Reminder is on the send list' : "Today's reminder for this family is already on the send list, sent or skipped")} />}
           </>
         }
       />
-      {s.status === 'pending_consent' && <Banner status="warning" title="Waiting for guardian consent" description="The consent link is in the WhatsApp outbox. Messages are simulated, so give the guardian the link yourself. Until they agree, the student cannot check in and no messages are prepared." />}
+      {s.status === 'pending_consent' && <Banner status="warning" title="Waiting for guardian consent" description="Send the consent link from the send list. Until they agree, the student cannot check in and nothing else is sent on WhatsApp." endContent={<Button label="Open send list" size="sm" href="/app/messages" />} />}
 
       <Grid columns={{minWidth: 300, max: 3, repeat: 'fit'}} gap={4}>
         <SectionCard title="Guardian and consent">
@@ -168,6 +172,14 @@ export function StudentDetail(props: {
             <MetadataListItem label="Updates">{consent.service_updates ? 'Opted in' : 'Not opted in'}</MetadataListItem>
             <MetadataListItem label="Offers">{consent.marketing ? 'Opted in' : 'Not opted in'}</MetadataListItem>
           </MetadataList>
+          <Selector
+            label="Messages in"
+            options={[{value: INSTITUTE_LANGUAGE, label: 'Language of the institute'}, ...LANGUAGES.map(l => ({value: l as string, label: LANGUAGE_LABEL[l]}))]}
+            value={g.language ?? INSTITUTE_LANGUAGE}
+            onChange={v => run('guardian-language', {studentId: s.id, language: v === INSTITUTE_LANGUAGE ? '' : v}, () => 'Saved. New messages use this language.')}
+            width="100%"
+          />
+          {error && <Banner status="error" title={error} />}
         </SectionCard>
         <SectionCard title="Attendance (last 30 marks)">
           <VStack gap={2}>

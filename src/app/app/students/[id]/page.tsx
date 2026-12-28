@@ -18,7 +18,7 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
     <StudentDetail
       role={ctx.role}
       student={{ id: d.student.id, name: d.student.name, grade: d.student.grade, status: d.student.status, isMinor: d.student.isMinor, cardToken: d.student.cardToken, section: d.student.section, admissionNo: d.student.admissionNo, joinedOn: d.student.joinedOn }}
-      guardian={{ name: d.guardian.name, phone: d.guardian.phone, relation: d.guardian.relation }}
+      guardian={{ name: d.guardian.name, phone: d.guardian.phone, relation: d.guardian.relation, language: d.guardian.language }}
       batches={d.batches.map((b) => b.name)}
       consent={d.consent}
       history={history.map((h) => ({ id: h.id, purpose: h.purpose, granted: h.granted, channel: h.channel, notice: h.noticeVersion, at: h.createdAt.getTime() }))}
