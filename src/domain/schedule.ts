@@ -14,8 +14,8 @@ export interface BatchSlot {
   teacherId: string | null;
 }
 
-/** Minutes after start when unmarked students become absent. */
-export const ABSENCE_CUTOFF_MIN = 15;
+/** Minutes after start when an open register shows "Not closed yet". Nothing is marked by this timer. */
+export const REGISTER_DUE_MIN = 15;
 /** Students may self check in from this many minutes before start until the end. */
 export const CHECKIN_EARLY_MIN = 30;
 
@@ -78,10 +78,14 @@ export function inCheckinWindow(slot: Pick<BatchSlot, "days" | "startMin" | "end
   return m >= slot.startMin - CHECKIN_EARLY_MIN && m <= slot.endMin;
 }
 
-/** Has today's session passed the absence cutoff? */
-export function pastAbsenceCutoff(slot: Pick<BatchSlot, "days" | "startMin">, at: number): boolean {
-  if (!slot.days.includes(istWeekday(at) as Weekday)) return false;
-  return istMinuteOfDay(at) >= slot.startMin + ABSENCE_CUTOFF_MIN;
+/** Has today's class started? A register can be closed from this moment, never before it. */
+export function classStarted(slot: Pick<BatchSlot, "days" | "startMin">, at: number): boolean {
+  return slot.days.includes(istWeekday(at) as Weekday) && istMinuteOfDay(at) >= slot.startMin;
+}
+
+/** Should today's register be closed by now? Only a hint for the screen: no absence is written. */
+export function registerDue(slot: Pick<BatchSlot, "days" | "startMin">, at: number): boolean {
+  return classStarted(slot, at) && istMinuteOfDay(at) >= slot.startMin + REGISTER_DUE_MIN;
 }
 
 /** Pick the batch a student is checking in to: the one in window whose start is closest. */

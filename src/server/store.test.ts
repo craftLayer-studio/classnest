@@ -6,11 +6,11 @@ import { createMemoryDb } from "./db/pglite";
 import * as t from "./db/schema";
 import { DEMO, seedDemo } from "./seed";
 import {
-  absenceSweep,
   admitEnquiry,
   admitStudent,
   bookDemo,
   cardScan,
+  closeRegister,
   createBatch,
   defaulterList,
   getConsentRequest,
@@ -21,6 +21,7 @@ import {
   posterInfo,
   publishTest,
   recordPayment,
+  registerPreview,
   reminderSweep,
   requestOtp,
   saveMarks,
@@ -130,31 +131,34 @@ describe("attendance", () => {
     expect(scan.student).toBe("Ishita Patel");
   });
 
-  it("marks unmarked students absent after the cutoff and alerts opted-in guardians once", async () => {
+  it("marks unmarked students absent when a person closes the register, and prepares one message for opted-in guardians", async () => {
     expect(weekdayOf(TODAY)).toBe(3);
     const { studentId, batch } = await admitNew(staff, "+919900000002");
     const token = (await outboxFor("+919900000002"))[0].body.match(/consent\/([\w-]+)/)![1];
     await submitConsent(db, token, { child_data: true, service_updates: true, marketing: false }, NOW);
-    const first = await absenceSweep(db, DEMO.orgId, NOW);
-    expect(first.markedAbsent).toBeGreaterThan(0);
+    const { absent } = await registerPreview(staff, batch.id);
+    const close = () => closeRegister(staff, { batchId: batch.id, confirmedAbsent: absent.map((a) => a.id), classHeld: true });
+    expect((await close()).markedAbsent).toBeGreaterThan(0);
     const [mark] = await db.select().from(t.attendance).where(and(eq(t.attendance.studentId, studentId), eq(t.attendance.date, TODAY)));
     expect(mark.status).toBe("absent");
     expect((await outboxFor("+919900000002")).map((m) => m.template)).toContain("absence_alert");
-    const second = await absenceSweep(db, DEMO.orgId, NOW);
-    expect(second.alerts).toBe(0);
-    // Late arrival overrides the automatic absence. No arrival alert in absence-only mode.
+    await expect(close()).rejects.toThrow(/already closed/);
+    expect((await outboxFor("+919900000002")).filter((m) => m.template === "absence_alert")).toHaveLength(1);
+    // Late arrival overrides the absence. No arrival alert in absence-only mode.
     await staffMark(staff, { batchId: batch.id, studentId, status: "present" });
     const msgs = await outboxFor("+919900000002");
     expect(msgs.filter((m) => m.template === "arrival_alert")).toHaveLength(0);
   });
 
   it("skips alerts for guardians without service-update consent", async () => {
-    const res = await absenceSweep(db, DEMO.orgId, NOW);
+    const b = (await listBatches(db, DEMO.orgId)).find((x) => x.name.startsWith("10 Science B"))!;
+    const { absent } = await registerPreview(staff, b.id);
+    const res = await closeRegister(staff, { batchId: b.id, confirmedAbsent: absent.map((a) => a.id), classHeld: true });
     // Myra Khan's guardian (index 9) has not opted in to updates.
     const [myra] = await db.select().from(t.students).where(eq(t.students.name, "Myra Khan"));
     const [g] = await db.select().from(t.guardians).where(eq(t.guardians.id, myra.guardianId));
     expect((await outboxFor(g.phone)).filter((m) => m.template === "absence_alert" && m.createdAt.getTime() === NOW)).toHaveLength(0);
-    expect(res.skippedNoConsent).toBeGreaterThanOrEqual(1);
+    expect(res.withoutConsent).toBeGreaterThanOrEqual(1);
   });
 });
 

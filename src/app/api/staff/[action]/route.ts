@@ -26,9 +26,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
         return store.staffMark(ctx, { batchId: str(b, "batchId"), studentId: str(b, "studentId"), status: oneOf(b, "status", ["present", "absent"] as const) });
       case "scan":
         return store.cardScan(ctx, str(b, "code", 20), optStr(b, "batchId", 100));
-      case "sweep":
-        store.requireRole(ctx, "owner", "staff", "teacher");
-        return store.absenceSweep(ctx.db, ctx.orgId, ctx.now);
+      case "register-preview":
+        return store.registerPreview(ctx, str(b, "batchId"));
+      case "close-register":
+        return store.closeRegister(ctx, { batchId: str(b, "batchId"), confirmedAbsent: strList(b, "confirmedAbsent", 500), classHeld: bool(b, "classHeld") });
 
       // Students and consent
       case "admit":

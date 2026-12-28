@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clashesFor, findClashes, inCheckinWindow, parseDays, pastAbsenceCutoff, pickCheckinBatch, validateSlot, type BatchSlot } from "./schedule";
+import { clashesFor, classStarted, findClashes, inCheckinWindow, parseDays, pickCheckinBatch, registerDue, validateSlot, type BatchSlot } from "./schedule";
 import { istInstant } from "./time";
 
 const slot = (over: Partial<BatchSlot>): BatchSlot => ({ id: "b1", name: "B1", days: [1, 3, 5], startMin: 1020, endMin: 1110, room: "Room 1", teacherId: "t1", ...over });
@@ -23,14 +23,17 @@ describe("schedule", () => {
     expect(clashesFor(slot({ id: "new", room: "Lab" }), [a])).toEqual([{ a: "new", b: "a", reason: "teacher" }]);
   });
 
-  it("opens check-in 30 minutes early and marks absent 15 minutes after start", () => {
+  it("opens check-in 30 minutes early and calls the register due 15 minutes after start", () => {
     const wed = "2026-11-25";
     const s = slot({});
     expect(inCheckinWindow(s, istInstant(wed, 1020 - 31))).toBe(false);
     expect(inCheckinWindow(s, istInstant(wed, 1000))).toBe(true);
     expect(inCheckinWindow(s, istInstant("2026-11-24", 1030))).toBe(false); // Tuesday
-    expect(pastAbsenceCutoff(s, istInstant(wed, 1034))).toBe(false);
-    expect(pastAbsenceCutoff(s, istInstant(wed, 1035))).toBe(true);
+    expect(registerDue(s, istInstant(wed, 1034))).toBe(false);
+    expect(registerDue(s, istInstant(wed, 1035))).toBe(true);
+    expect(classStarted(s, istInstant(wed, 1019))).toBe(false);
+    expect(classStarted(s, istInstant(wed, 1020))).toBe(true);
+    expect(classStarted(s, istInstant("2026-11-24", 1030))).toBe(false); // Tuesday
   });
 
   it("picks the batch closest to now", () => {

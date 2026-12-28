@@ -37,7 +37,7 @@ export function Dashboard({data}: {data: Data}) {
   const msgRows = m.byTemplate.map(([t, n]) => ({id: t, label: TEMPLATE_LABEL[t] ?? t, n}));
   const msgCols: TableColumn<(typeof msgRows)[number]>[] = [
     {key: 'label', header: 'Message', width: proportional(3)},
-    {key: 'n', header: 'Sent', width: proportional(1), align: 'end'},
+    {key: 'n', header: 'Prepared', width: proportional(1), align: 'end'},
   ];
   const chronicCols: TableColumn<(typeof a.chronic)[number]>[] = [
     {key: 'name', header: 'Student', width: proportional(3)},
@@ -51,14 +51,14 @@ export function Dashboard({data}: {data: Data}) {
         description={`${formatDate(data.today)} · ${data.students.active} active students${data.students.pendingConsent ? `, ${data.students.pendingConsent} waiting for guardian consent` : ''}`}
         actions={
           <>
-            <ActionButton label="Run absence + reminder jobs" action="run-jobs" done={() => 'Jobs ran. Check the outbox.'} />
+            <ActionButton label="Run fee reminder job" action="run-jobs" done={() => 'Fee reminders prepared. Check the outbox.'} />
             <Button label="Print QR sheet" href="/app/qr" variant="secondary" />
           </>
         }
       />
 
       <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
-        <StatTile label="Attendance today" value={pct(a.today)} sub={`${a.todayMarked} marks so far · 7 days ${pct(a.week)}`} />
+        <StatTile label="Attendance today" value={pct(a.today)} sub={`${a.registersClosed} of ${a.registersTotal} registers closed · 7 days ${pct(a.week)}`} />
         <StatTile label="Collected this month" value={formatINR(f.collectedThisMonth)} sub={`Due this month ${formatINR(f.dueThisMonth)}`} />
         <StatTile label="Overdue now" value={formatINR(f.overdueNow)} sub={`${f.defaulters} defaulters past grace`} />
         <StatTile label="Enquiry conversion" value={pct(e.conversionPercent)} sub={`${e.admitted} admitted of ${e.total} · poster QR ${pct(e.poster.conversionPercent)}`} />
@@ -76,10 +76,10 @@ export function Dashboard({data}: {data: Data}) {
         <SectionCard title="Follow-up results (30 days)">
           <VStack gap={2}>
             <Text type="body">
-              {m.remindersSent} fee reminders went to {m.remindedFamilies} families. {m.paidAfterReminder} of them paid afterwards ({formatINR(m.paidAfterReminderAmount)}).
+              {m.remindersSent} fee reminders were prepared for {m.remindedFamilies} families. {m.paidAfterReminder} of them paid afterwards ({formatINR(m.paidAfterReminderAmount)}).
             </Text>
             <Text type="supporting" color="secondary">
-              {m.total} WhatsApp messages, estimated cost {formatINR(m.costPaise)} (simulated). Absence-only alerts keep this low.
+              {m.total} WhatsApp messages prepared, estimated cost {formatINR(m.costPaise)} (simulated, nothing leaves the app). Absence-only messages keep this low.
             </Text>
           </VStack>
         </SectionCard>

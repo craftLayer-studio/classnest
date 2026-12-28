@@ -13,11 +13,13 @@ import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {formatClock, formatDate, formatInstant} from '@/domain';
 import type {todayBoard} from '@/server/store/attendance';
 import {ActionButton, PageHeader, SectionCard, useAction} from '../ui';
+import {CloseRegister} from './CloseRegister';
 
 type Board = Awaited<ReturnType<typeof todayBoard>>;
-type Row = Board['batches'][number]['students'][number];
+type Batch = Board['batches'][number];
+type Row = Batch['students'][number];
 
-const SOURCE: Record<string, string> = {qr_self: 'Entrance QR', qr_card: 'ID card scan', staff: 'Staff', auto: 'Auto (no scan)'};
+const SOURCE: Record<string, string> = {qr_self: 'Entrance QR', qr_card: 'ID card scan', staff: 'Staff', auto: 'Register closed'};
 
 function Kiosk() {
   const [code, setCode] = useState('');
@@ -47,25 +49,35 @@ function Kiosk() {
   );
 }
 
-export function AttendanceBoard({board, alertMode, entranceUrl, sweep, isDemo}: {board: Board; alertMode: string; entranceUrl: string; sweep: {markedAbsent: number; alerts: number; skippedNoConsent: number}; isDemo: boolean}) {
+function RegisterStatus({batch: b}: {batch: Batch}) {
+  const r = b.register;
+  return (
+    <HStack gap={2} vAlign="center" wrap="wrap">
+      <Text type="supporting" color="secondary">{b.present} present · {b.absent} absent · {b.students.length} enrolled{r.state === 'open' && !r.canClose ? ' · class not started' : ''}</Text>
+      {r.state === 'closed' && <Badge label={b.absent === 0 ? 'Everyone present' : 'Register closed'} variant="success" />}
+      {r.notClosedYet && <Badge label="Not closed yet" variant="warning" />}
+      {r.canClose && <CloseRegister batchId={b.id} />}
+    </HStack>
+  );
+}
+
+/** What was prepared for the parent of a marked student. */
+function messageNote(mark: NonNullable<Row['mark']>, alertMode: string) {
+  if (!mark.alertSent) return '';
+  return mark.status === 'present' && alertMode !== 'all' ? ' · came after the absence message was prepared' : ' · parent message prepared';
+}
+
+export function AttendanceBoard({board, alertMode, entranceUrl, isDemo, isTeacher}: {board: Board; alertMode: string; entranceUrl: string; isDemo: boolean; isTeacher: boolean}) {
   return (
     <VStack gap={6}>
       <PageHeader
         title="Today's attendance"
-        description={`${formatDate(board.date)} · Alerts: ${alertMode === 'all' ? 'absence + arrival (add-on)' : 'absence only (default)'}`}
-        actions={
-          <>
-            <ActionButton label="Run absence check" action="sweep" done={r => `${r.markedAbsent} marked absent, ${r.alerts} parent alerts sent, ${r.skippedNoConsent} skipped (no consent)`} />
-            <Button label="Open entrance QR page" href={entranceUrl} variant="secondary" target="_blank" />
-          </>
-        }
+        description={`${formatDate(board.date)} · Parent messages: ${alertMode === 'all' ? 'absence + arrival (add-on)' : 'absence only (default)'}. Close a register to confirm who is absent. Until then no absence message is prepared.`}
+        actions={<Button label="Open entrance QR page" href={entranceUrl} variant="secondary" target="_blank" />}
       />
-      {(sweep.markedAbsent > 0 || sweep.alerts > 0) && (
-        <Banner status="info" title={`Absence check just ran: ${sweep.markedAbsent} marked absent, ${sweep.alerts} WhatsApp alerts to parents (simulated).`} description="Students not scanned 15 minutes after a batch starts are marked absent. Only guardians who opted in to updates get alerts." />
-      )}
       {isDemo && <Banner status="warning" title="Demo: self check-in accepts any batch that meets today, so you can try it at any hour." />}
       <Kiosk />
-      {board.batches.length === 0 && <EmptyState title="No batches meet today" description="Check the timetable or add a batch." />}
+      {board.batches.length === 0 && <EmptyState title={isTeacher ? 'None of your batches meet today' : 'No batches meet today'} description={isTeacher ? 'You see the batches you teach. The front desk can mark the others.' : 'Check the timetable or add a batch.'} />}
       {board.batches.map(b => {
         const cols: TableColumn<Row>[] = [
           {key: 'name', header: 'Student', width: proportional(3), renderCell: r => <VStack gap={0.5}><Text weight="medium">{r.name}</Text><Text type="supporting" color="secondary">{r.grade}</Text></VStack>},
@@ -76,7 +88,7 @@ export function AttendanceBoard({board, alertMode, entranceUrl, sweep, isDemo}: 
             renderCell: r =>
               !r.active ? <Badge label="Consent pending" variant="neutral" /> : r.mark ? <Badge label={r.mark.status === 'present' ? 'Present' : 'Absent'} variant={r.mark.status === 'present' ? 'success' : 'error'} /> : <Badge label="Not marked" variant="warning" />,
           },
-          {key: 'source', header: 'How', width: proportional(2), renderCell: r => <Text type="supporting" color="secondary">{r.mark ? `${SOURCE[r.mark.source]} · ${formatInstant(r.mark.at).split(', ')[1]}${r.mark.alertSent ? (r.mark.status === 'present' ? ' · arrived after absence alert' : ' · parent alerted') : ''}` : '–'}</Text>},
+          {key: 'source', header: 'How', width: proportional(2), renderCell: r => <Text type="supporting" color="secondary">{r.mark ? `${SOURCE[r.mark.source]} · ${formatInstant(r.mark.at).split(', ')[1]}${messageNote(r.mark, alertMode)}` : '–'}</Text>},
           {
             key: 'actions',
             header: 'Mark',
@@ -91,7 +103,7 @@ export function AttendanceBoard({board, alertMode, entranceUrl, sweep, isDemo}: 
           },
         ];
         return (
-          <SectionCard key={b.id} title={`${b.name} · ${formatClock(b.startMin)}–${formatClock(b.endMin)}${b.room ? ` · ${b.room}` : ''}`} actions={<Text type="supporting" color="secondary">{b.present} present · {b.absent} absent · {b.students.length} enrolled{b.pastCutoff ? '' : ' · absence cutoff not reached'}</Text>}>
+          <SectionCard key={b.id} title={`${b.name} · ${formatClock(b.startMin)}–${formatClock(b.endMin)}${b.room ? ` · ${b.room}` : ''}`} actions={<RegisterStatus batch={b} />}>
             <Table data={b.students} columns={cols} idKey="id" density="compact" />
           </SectionCard>
         );

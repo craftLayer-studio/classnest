@@ -1,10 +1,41 @@
 export type AttendanceStatus = "present" | "absent";
+/**
+ * How a mark was made. "auto" is an absence that a person confirmed by closing the register
+ * (before the register had a close button, a timer wrote it).
+ */
 export type AttendanceSource = "qr_self" | "qr_card" | "staff" | "auto";
 
-/** Students in the batch with no mark yet: they become absent after the cutoff. */
-export function unmarked(enrolledIds: string[], markedIds: Iterable<string>): string[] {
-  const marked = new Set(markedIds);
-  return enrolledIds.filter((id) => !marked.has(id));
+/** One active student on the register of one batch and day. */
+export interface RegisterEntry {
+  id: string;
+  mark: { status: AttendanceStatus; source: AttendanceSource } | null;
+}
+
+export interface RegisterSummary {
+  /** "empty": no active student, so there is nothing to close. */
+  state: "empty" | "open" | "closed";
+  /** Students whose absence still needs a person's confirmation. */
+  toConfirm: string[];
+  /** True when so many would be absent that the class may not have been held. */
+  askIfHeld: boolean;
+}
+
+/** From this batch size, ask "Was the class held?" when more than half would be absent. */
+export const HELD_CHECK_MIN_STUDENTS = 6;
+
+/**
+ * State of a register, read from the marks alone (there is no stored "closed" flag). It is closed when
+ * every active student has a mark and every absence was confirmed by closing it. An absence tapped by
+ * hand keeps the register open until someone confirms the list.
+ */
+export function registerSummary(entries: RegisterEntry[]): RegisterSummary {
+  const toConfirm = entries.filter((e) => !e.mark || (e.mark.status === "absent" && e.mark.source !== "auto")).map((e) => e.id);
+  const notPresent = entries.filter((e) => e.mark?.status !== "present").length;
+  return {
+    state: entries.length === 0 ? "empty" : toConfirm.length > 0 ? "open" : "closed",
+    toConfirm,
+    askIfHeld: entries.length >= HELD_CHECK_MIN_STUDENTS && notPresent * 2 > entries.length,
+  };
 }
 
 /** Percentage of present marks, rounded to a whole number. Null when there is nothing to measure. */

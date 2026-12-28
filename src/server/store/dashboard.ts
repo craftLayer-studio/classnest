@@ -1,8 +1,9 @@
 import { and, desc, eq, gte } from "drizzle-orm";
 import { addDays, attendancePercent, chronicAbsentees, funnel, istDateKey, outstanding, type EnquiryStage } from "@/domain";
-import { attendance, enquiries, guardians, instalments, outbox, payments, students } from "../db/schema";
+import { attendance, enquiries, guardians, outbox, payments, students } from "../db/schema";
+import { todayBoard } from "./attendance";
 import { requireRole, type Ctx } from "./core";
-import { defaulterList, toInstalment } from "./fees";
+import { currentInstalments, defaulterList, toInstalment } from "./fees";
 
 /** Owner dashboard: attendance %, fees collected vs due this month, enquiry conversion, messages and their cost. */
 export async function ownerDashboard(ctx: Ctx) {
@@ -13,10 +14,13 @@ export async function ownerDashboard(ctx: Ctx) {
   const d30 = addDays(today, -30);
 
   const att = await ctx.db.select().from(attendance).where(and(eq(attendance.orgId, ctx.orgId), gte(attendance.date, d30)));
-  const todayMarks = att.filter((a) => a.date === today);
+  // Today counts closed registers only: an open one holds check-ins but not yet the absences.
+  const registers = (await todayBoard(ctx)).batches.filter((b) => b.register.state !== "empty");
+  const closed = registers.filter((b) => b.register.state === "closed");
+  const todayMarks = closed.flatMap((b) => b.students.flatMap((s) => (s.active && s.mark ? [s.mark] : [])));
   const week = att.filter((a) => a.date > addDays(today, -7));
 
-  const ins = await ctx.db.select().from(instalments).where(eq(instalments.orgId, ctx.orgId));
+  const ins = await currentInstalments(ctx.db, ctx.orgId);
   const dueThisMonth = ins.filter((i) => i.dueDate >= monthStart && i.dueDate <= monthEnd);
   const pays = await ctx.db.select().from(payments).where(eq(payments.orgId, ctx.orgId));
   const monthStartAt = new Date(`${monthStart}T00:00:00+05:30`);
@@ -52,7 +56,7 @@ export async function ownerDashboard(ctx: Ctx) {
   return {
     today,
     students: { active: sts.filter((s) => s.status === "active").length, pendingConsent: sts.filter((s) => s.status === "pending_consent").length },
-    attendance: { today: attendancePercent(todayMarks), todayMarked: todayMarks.length, week: attendancePercent(week), month: attendancePercent(att), chronic },
+    attendance: { today: attendancePercent(todayMarks), registersClosed: closed.length, registersTotal: registers.length, week: attendancePercent(week), month: attendancePercent(att), chronic },
     fees: { dueThisMonth: dueTotal, collectedOfDue: dueCollected, collectedThisMonth, overdueNow, defaulters: defaulters.length, defaulterAmount: defaulters.reduce((s, d) => s + d.overdue, 0) },
     enquiries: { ...f, poster },
     messages: {
