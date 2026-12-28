@@ -158,7 +158,7 @@ export async function deleteStudent(ctx: Ctx, studentId: string) {
       await tx.delete(table).where(and(eq(table.orgId, ctx.orgId), eq(table.studentId, studentId)));
     }
     await tx.delete(instalments).where(and(eq(instalments.orgId, ctx.orgId), eq(instalments.studentId, studentId), eq(instalments.paidPaise, 0)));
-    await tx.update(students).set({ status: "left", cardToken: newCardCode(), parentToken: newToken() }).where(own);
+    await tx.update(students).set({ status: "left", cardToken: newCardCode(), parentToken: newToken(), admissionNo: null, section: null, joinedOn: null }).where(own);
     return { receiptsKept: receipts };
   });
 }

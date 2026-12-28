@@ -23,9 +23,9 @@ export class BadRequest extends Error {
 
 const MAX_BODY_BYTES = 32_000;
 
-export async function readBody(request: Request): Promise<Record<string, unknown>> {
+export async function readBody(request: Request, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) throw new BadRequest("Request too large");
+  if (text.length > maxBytes) throw new BadRequest("Request too large");
   let value: unknown;
   try {
     value = text ? JSON.parse(text) : {};

@@ -6,6 +6,7 @@ export * from "./consent";
 export * from "./students";
 export * from "./attendance";
 export * from "./fees";
+export * from "./imports";
 export * from "./tests";
 export * from "./parent";
 export * from "./enquiries";

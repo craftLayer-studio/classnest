@@ -91,6 +91,23 @@ export const guardians = pgTable(
   (t) => [uniqueIndex("guardians_org_phone_uq").on(t.orgId, t.phone)],
 );
 
+/** One student sheet that was imported. The sheet itself is never stored. */
+export const imports = pgTable(
+  "imports",
+  {
+    id: id(),
+    orgId: orgId(),
+    fileName: text("file_name").notNull(),
+    rowCount: integer("row_count").notNull(),
+    createdCount: integer("created_count").notNull(),
+    skippedCount: integer("skipped_count").notNull(),
+    status: text("status", { enum: ["done", "undone"] }).notNull().default("done"),
+    createdBy: text("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("imports_org_idx").on(t.orgId, t.createdAt)],
+);
+
 /** Minimal student record. No date of birth, photo, address or student phone: students are treated as minors. */
 export const students = pgTable(
   "students",
@@ -106,9 +123,13 @@ export const students = pgTable(
     cardToken: text("card_token").notNull().unique(),
     /** Link sent to the guardian for the report card and fee page. */
     parentToken: text("parent_token").notNull().unique(),
+    admissionNo: text("admission_no"),
+    section: text("section"),
+    joinedOn: text("joined_on"),
+    importId: text("import_id").references(() => imports.id),
     createdAt: createdAt(),
   },
-  (t) => [index("students_org_idx").on(t.orgId)],
+  (t) => [index("students_org_idx").on(t.orgId), index("students_import_idx").on(t.importId), uniqueIndex("students_admission_no_uq").on(t.orgId, t.admissionNo)],
 );
 
 export const enrolments = pgTable(
@@ -182,6 +203,10 @@ export const instalments = pgTable(
     paidPaise: integer("paid_paise").notNull().default(0),
     lateFeePaise: integer("late_fee_paise").notNull().default(0),
     remindersSent: text("reminders_sent").notNull().default(""), // "D-3,D0"
+    /** "opening": dues from before ClassNest, one per imported student. */
+    kind: text("kind", { enum: ["fee", "opening"] }).notNull().default("fee"),
+    /** Off for opening dues until the owner starts them. Reminders and late fees both wait for this. */
+    remindersOn: boolean("reminders_on").notNull().default(true),
     createdAt: createdAt(),
   },
   (t) => [index("instalments_org_student_idx").on(t.orgId, t.studentId)],

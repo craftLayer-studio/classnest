@@ -128,7 +128,9 @@ export async function defaulterList(ctx: Ctx) {
   return list.map((d) => {
     const i = info.find((x) => x.id === d.studentId)!;
     const sent = byStudent.get(d.studentId)!.flatMap((x) => x.remindersSent);
-    return { ...d, ...i, canMessage: consent.get(i.guardianId)?.service_updates ?? false, lastReminder: sent.length ? sent[sent.length - 1] : null };
+    // Opening dues stay silent until the owner starts their reminders.
+    const remindersOff = !rows.some((r) => r.studentId === d.studentId && r.remindersOn && r.dueDate <= today && outstanding(toInstalment(r)) > 0);
+    return { ...d, ...i, canMessage: consent.get(i.guardianId)?.service_updates ?? false, remindersOff, lastReminder: sent.length ? sent[sent.length - 1] : null };
   });
 }
 
@@ -148,9 +150,10 @@ export async function sendFeeReminder(ctx: Ctx, studentId: string) {
   if (!consent.service_updates) throw new StoreError(409, `${g.name} has not opted in to WhatsApp updates. Call instead.`);
   const org = await getOrg(ctx.db, ctx.orgId);
   const today = istDateKey(ctx.now);
-  const sum = duesSummary(await studentInstalments(ctx.db, ctx.orgId, s.id), today);
+  const dues = await studentInstalments(ctx.db, ctx.orgId, s.id);
+  const sum = duesSummary(dues.filter((i) => i.remindersOn), today);
   const amount = sum.dueNow || sum.next?.amount || 0;
-  if (amount === 0) throw new StoreError(409, "Nothing is due");
+  if (amount === 0) throw new StoreError(409, duesSummary(dues, today).dueNow > 0 ? "Reminders for old dues are off. The owner can start them on the Fees page." : "Nothing is due");
   await messaging().send(ctx.db, { orgId: ctx.orgId, template: "fee_reminder", to: g.phone, body: feeReminder({ student: s.name, amount, due: sum.oldest ?? sum.next!.dueDate, institute: org.name, link: `${ctx.baseUrl}/p/${s.parentToken}`, overdue: sum.dueNow > 0 }) }, new Date(ctx.now));
   return { sent: true };
 }
@@ -160,6 +163,7 @@ export async function sendAllDefaulterReminders(ctx: Ctx) {
   let sent = 0;
   let skipped = 0;
   for (const d of list) {
+    if (d.remindersOff) continue;
     if (!d.canMessage) {
       skipped++;
       continue;
@@ -172,7 +176,8 @@ export async function sendAllDefaulterReminders(ctx: Ctx) {
 
 /**
  * Daily reminder job: D-3, D0, D+3, D+7 for every open instalment of active students whose guardian opted in.
- * Also adds the institute's flat late fee once an instalment passes the grace period.
+ * Also adds the institute's flat late fee once an instalment passes the grace period. Opening dues are left out
+ * until the owner starts their reminders.
  */
 export async function reminderSweep(db: Db, orgId: string, now: number, baseUrl: string) {
   const org = await getOrg(db, orgId);
@@ -182,7 +187,7 @@ export async function reminderSweep(db: Db, orgId: string, now: number, baseUrl:
     .from(instalments)
     .innerJoin(students, eq(students.id, instalments.studentId))
     .innerJoin(guardians, eq(guardians.id, students.guardianId))
-    .where(and(eq(instalments.orgId, orgId), eq(students.status, "active")));
+    .where(and(eq(instalments.orgId, orgId), eq(students.status, "active"), eq(instalments.remindersOn, true)));
   const consent = await guardianConsentMap(db, orgId, [...new Set(rows.map((r) => r.guardianId))]);
   let sent = 0;
   let lateFees = 0;
@@ -212,7 +217,7 @@ export async function parentFees(q: Q, org: typeof orgs.$inferSelect, studentId:
   const payAmount = sum.dueNow || sum.next?.amount || 0;
   const pays = await q.select().from(payments).where(and(eq(payments.orgId, org.id), eq(payments.studentId, studentId))).orderBy(desc(payments.createdAt));
   return {
-    instalments: rows.map((r) => ({ ...toInstalment(r), status: instalmentStatus(toInstalment(r), today, org.graceDays), outstanding: outstanding(toInstalment(r)) })),
+    instalments: rows.map((r) => ({ ...toInstalment(r), kind: r.kind, status: instalmentStatus(toInstalment(r), today, org.graceDays), outstanding: outstanding(toInstalment(r)) })),
     dueNow: sum.dueNow,
     totalOutstanding: sum.totalOutstanding,
     payAmount,
