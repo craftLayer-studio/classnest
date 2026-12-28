@@ -44,7 +44,8 @@ export function ConsentForm({token, org, city, isDemo, student, grade, guardian,
           <VStack gap={2}>
             <Heading level={2}>What we keep</Heading>
             <List listStyle="disc" density="compact">
-              <ListItem label="Name, class and batch" />
+              <ListItem label="Name, class, section and batch" />
+              <ListItem label="Admission number and joining date, if the institute has them" />
               <ListItem label="Attendance, test marks and fee payments" />
               <ListItem label="Your name and WhatsApp number" />
             </List>

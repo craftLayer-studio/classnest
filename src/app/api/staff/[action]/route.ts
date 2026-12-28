@@ -1,6 +1,7 @@
 import { ENQUIRY_STAGES, parseClock, parseDays } from "@/domain";
 import { apiCtx } from "@/server/context";
 import { BadRequest, bool, handle, int, num, oneOf, optStr, paise, readBody, str, strList } from "@/server/http";
+import { importInput, MAX_IMPORT_BODY } from "@/server/import-body";
 import { resetDemo } from "@/server/seed";
 import * as store from "@/server/store";
 
@@ -19,7 +20,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
   const { action } = await params;
   return handle(async () => {
     const ctx = await apiCtx();
-    const b = await readBody(request);
+    const b = await readBody(request, action === "import-preview" || action === "import-run" ? MAX_IMPORT_BODY : undefined);
     switch (action) {
       // Attendance
       case "mark":
@@ -48,6 +49,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
         return store.resendConsent(ctx, str(b, "studentId"));
       case "delete-student":
         return store.deleteStudent(ctx, str(b, "studentId"));
+      case "import-preview":
+        return store.previewImport(ctx, importInput(b));
+      case "import-run":
+        return store.runImport(ctx, importInput(b));
+      case "import-undo":
+        return store.undoImport(ctx, str(b, "importId"));
 
       // Fees
       case "payment":
@@ -56,6 +63,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
         return store.sendFeeReminder(ctx, str(b, "studentId"));
       case "remind-all":
         return store.sendAllDefaulterReminders(ctx);
+      case "start-old-dues":
+        return store.startOpeningReminders(ctx);
       case "run-reminders":
         store.requireRole(ctx, "owner", "staff");
         return store.reminderSweep(ctx.db, ctx.orgId, ctx.now, ctx.baseUrl);

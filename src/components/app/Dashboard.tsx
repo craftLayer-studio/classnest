@@ -52,10 +52,15 @@ export function Dashboard({data}: {data: Data}) {
         actions={
           <>
             <ActionButton label="Run fee reminder job" action="run-jobs" done={() => 'Fee reminders prepared. Check the outbox.'} />
+            <Button label="Import students" href="/app/students/import" variant="secondary" />
             <Button label="Print QR sheet" href="/app/qr" variant="secondary" />
           </>
         }
       />
+
+      {data.students.active + data.students.pendingConsent === 0 && (
+        <Banner status="info" title="Start with your student sheet" description="Paste it from Excel and see who owes what in a few minutes." endContent={<Button label="Import students" size="sm" href="/app/students/import" />} />
+      )}
 
       <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
         <StatTile label="Attendance today" value={pct(a.today)} sub={`${a.registersClosed} of ${a.registersTotal} registers closed · 7 days ${pct(a.week)}`} />

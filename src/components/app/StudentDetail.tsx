@@ -23,7 +23,7 @@ import {QrImage} from '../QrImage';
 
 type Inst = {
   id: string;
-  seq: number;
+  label: string;
   dueDate: string;
   amount: number;
   paid: number;
@@ -108,7 +108,7 @@ function EraseStudent({student: s, receipts}: {student: {id: string; name: strin
 
 export function StudentDetail(props: {
   role: string;
-  student: {id: string; name: string; grade: string; status: string; isMinor: boolean; cardToken: string};
+  student: {id: string; name: string; grade: string; status: string; isMinor: boolean; cardToken: string; section: string | null; admissionNo: string | null; joinedOn: string | null};
   guardian: {name: string; phone: string; relation: string};
   batches: string[];
   consent: Record<ConsentPurpose, boolean>;
@@ -122,7 +122,7 @@ export function StudentDetail(props: {
   const {student: s, guardian: g, consent} = props;
   const due = props.instalments.filter(i => i.status !== 'upcoming').reduce((t, i) => t + i.outstanding, 0);
   const instCols: TableColumn<Inst>[] = [
-    {key: 'seq', header: '#', width: proportional(1)},
+    {key: 'label', header: '#', width: proportional(1)},
     {key: 'dueDate', header: 'Due', width: proportional(2), renderCell: r => formatDate(r.dueDate)},
     {key: 'amount', header: 'Amount', width: proportional(2), align: 'end', renderCell: r => formatINR(r.amount + r.lateFee) + (r.lateFee ? ' (incl. late fee)' : '')},
     {key: 'outstanding', header: 'Balance', width: proportional(2), align: 'end', renderCell: r => formatINR(r.outstanding)},
@@ -147,7 +147,7 @@ export function StudentDetail(props: {
     <VStack gap={6}>
       <PageHeader
         title={s.name}
-        description={`${s.grade} · ${props.batches.join(', ')}`}
+        description={[s.grade, s.section && `Section ${s.section}`, props.batches.join(', '), s.admissionNo && `Admission no. ${s.admissionNo}`, s.joinedOn && `Joined ${formatDate(s.joinedOn)}`].filter(Boolean).join(' · ')}
         actions={
           <>
             <Button label="Parent page" href={props.parentUrl} target="_blank" />

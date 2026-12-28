@@ -57,7 +57,7 @@ export function Settings({org, staff}: {org: Org; staff: S[]}) {
       </SectionCard>
       <SectionCard title="Children's data (DPDP Act 2023 and Rules 2025)">
         <VStack gap={2}>
-          <Text>Students are treated as minors by default. A parent or guardian gives consent from their own phone before the student is active. Records hold only name, class, batches, attendance, marks and fees. No date of birth, address, photo or student phone.</Text>
+          <Text>Students are treated as minors by default. A parent or guardian gives consent from their own phone before the student is active. Records hold only name, class, batches, admission number, joining date, attendance, marks and fees. No date of birth, address, photo or student phone.</Text>
           <Text>No ads, no behavioural tracking, and no marketing to students. Offers go only to parents who opted in. Parents can change their choices on their parent page at any time; the owner can erase a student record from the student page. Fee receipts are kept as payment records.</Text>
         </VStack>
       </SectionCard>

@@ -35,7 +35,7 @@ export function ParentPage({token, data, upiQr}: {token: string; data: Data; upi
   const [msg, setMsg] = useState<string | null>(null);
   const {student: s, attendance: a, results, fees} = data;
   const iCols: TableColumn<I>[] = [
-    {key: 'dueDate', header: 'Due', width: proportional(2), renderCell: r => formatDate(r.dueDate)},
+    {key: 'dueDate', header: 'Due', width: proportional(2), renderCell: r => (r.kind === 'opening' ? 'Earlier dues' : formatDate(r.dueDate))},
     {key: 'amount', header: 'Amount', width: proportional(2), align: 'end', renderCell: r => formatINR(r.amount + r.lateFee)},
     {key: 'status', header: 'Status', width: proportional(2), renderCell: r => <Badge label={INST[r.status].label} variant={INST[r.status].variant} />},
   ];
