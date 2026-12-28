@@ -5,15 +5,23 @@ import {
   familyFeeReminder,
   feeReceipt,
   feeReminder,
-  gstSplit,
   instalmentStatus,
+  isDateKey,
   istDateKey,
+  needsGstin,
+  normalReference,
   outstanding,
+  PAYMENT_BACK_DAYS,
   receiptNumber,
+  receiptTax,
   reminderDue,
   REMINDER_STAGES,
   daysBetween,
+  TAX_LINE,
+  taxModeOf,
+  taxOnReceipt,
   type ChildDues,
+  type DateKey,
   type Instalment,
   type Paise,
   type ReminderStage,
@@ -21,10 +29,12 @@ import {
 import { messaging } from "../adapters/messaging";
 import { upiIntent } from "../adapters/payments";
 import type { Db } from "../db/client";
-import { guardians, instalments, orgs, payments, students } from "../db/schema";
+import { guardians, instalments, orgs, paymentAllocations, paymentClaims, payments, refunds, students } from "../db/schema";
 import { guardianConsent, guardianConsentMap } from "./consent";
 import { newId, newToken, requireRole, StoreError, type Ctx, type Q } from "./core";
+import { paidOnOf, requireOpenDay } from "./day-close";
 import { getOrg } from "./org";
+import { listPayments } from "./receipts";
 import { getStudentRecord, lockGuardian, notErased } from "./students";
 
 type InstalmentRow = typeof instalments.$inferSelect;
@@ -51,18 +61,41 @@ export async function currentInstalments(q: Q, orgId: string) {
   return rows.map((r) => r.i);
 }
 
+/** The same UPI reference, also when an older receipt saved it with spaces or small letters. */
+export const sameReference = (reference: string) => sql`upper(regexp_replace(coalesce(${payments.reference}, ''), '[[:space:]-]', '', 'g')) = ${reference}`;
+
+export interface PaymentInput {
+  studentId: string;
+  amountPaise: Paise;
+  mode: "upi" | "cash" | "card";
+  reference?: string;
+  /** Day the money came in, up to 7 days back. Default: today. */
+  paidOn?: DateKey;
+  /** Made by the form, so a second tap returns the first receipt. */
+  requestKey?: string;
+}
+
 /**
  * Record a payment (UPI confirmed in the bank app, cash or card). The amount is allocated to the oldest
- * dues on the server; the receipt number comes from an atomic per-institute counter.
+ * dues on the server; the receipt number comes from an atomic per-institute counter. The receipt keeps its
+ * own copy of the tax and of the names it prints.
  */
-export async function recordPayment(ctx: Ctx, input: { studentId: string; amountPaise: Paise; mode: "upi" | "cash" | "card"; reference?: string }) {
+export async function recordPayment(ctx: Ctx, input: PaymentInput, q: Q = ctx.db) {
   requireRole(ctx, "owner", "staff");
-  if (input.mode === "upi" && !input.reference) throw new StoreError(400, "Enter the UPI reference (UTR) from the bank app");
-  return ctx.db.transaction(async (tx) => {
+  const reference = input.reference ? normalReference(input.reference) : "";
+  if (input.mode === "upi" && !reference) throw new StoreError(400, "Enter the UPI reference (UTR) from the bank app");
+  const today = istDateKey(ctx.now);
+  const paidOn = input.paidOn ?? today;
+  if (!isDateKey(paidOn) || paidOn > today || daysBetween(paidOn, today) > PAYMENT_BACK_DAYS) throw new StoreError(400, `The payment date can be today or up to ${PAYMENT_BACK_DAYS} days back`);
+  const run = async (tx: Q) => {
     // The lock comes first: two payments for one student are split one after the other, and an erasure that
     // is running now finishes before the student is looked up.
     await tx.select({ id: students.id }).from(students).where(and(eq(students.id, input.studentId), eq(students.orgId, ctx.orgId))).for("update");
     const { s, g } = await getStudentRecord(tx, ctx.orgId, input.studentId);
+    if (input.requestKey) {
+      const [saved] = await tx.select({ receiptNo: payments.receiptNo, receiptToken: payments.receiptToken, amount: payments.amountPaise }).from(payments).where(and(eq(payments.orgId, ctx.orgId), eq(payments.studentId, s.id), eq(payments.requestKey, input.requestKey)));
+      if (saved) return saved;
+    }
     await lockGuardian(tx, ctx.orgId, g.id);
     const rows = await studentInstalments(tx, ctx.orgId, s.id);
     let alloc;
@@ -75,10 +108,16 @@ export async function recordPayment(ctx: Ctx, input: { studentId: string; amount
       await tx.update(instalments).set({ paidPaise: sql`${instalments.paidPaise} + ${a.amount}` }).where(and(eq(instalments.id, a.instalmentId), eq(instalments.orgId, ctx.orgId)));
     }
     const [org] = await tx.update(orgs).set({ receiptSeq: sql`${orgs.receiptSeq} + 1` }).where(eq(orgs.id, ctx.orgId)).returning();
-    const today = istDateKey(ctx.now);
+    // The institute row is locked now, so no cash count and no other receipt can come in between.
+    await requireOpenDay(tx, ctx.orgId, paidOn);
+    if (input.mode === "upi") {
+      const [used] = await tx.select({ receiptNo: payments.receiptNo }).from(payments).where(and(eq(payments.orgId, ctx.orgId), eq(payments.mode, "upi"), eq(payments.status, "valid"), sameReference(reference)));
+      if (used) throw new StoreError(409, `This UPI reference is already on receipt ${used.receiptNo}. Check the reference in your bank app.`);
+    }
     const receiptNo = receiptNumber(org.receiptPrefix, today, org.receiptSeq);
     const receiptToken = newToken();
-    const gst = org.gstin ? gstSplit(input.amountPaise).gst : 0;
+    const taxMode = taxModeOf(org);
+    const tax = taxOnReceipt(taxMode, input.amountPaise);
     const paymentId = newId("pay");
     const at = new Date(ctx.now);
     await tx.insert(payments).values({
@@ -86,33 +125,61 @@ export async function recordPayment(ctx: Ctx, input: { studentId: string; amount
       orgId: ctx.orgId,
       studentId: s.id,
       amountPaise: input.amountPaise,
-      gstPaise: gst,
+      gstPaise: tax.cgst + tax.sgst,
       mode: input.mode,
-      reference: input.reference ?? null,
+      reference: reference || null,
       receiptNo,
       receiptToken,
       recordedBy: ctx.userId,
+      paidOn,
+      taxMode,
+      taxablePaise: tax.taxable,
+      cgstPaise: tax.cgst,
+      sgstPaise: tax.sgst,
+      billedTo: g.name,
+      issuerName: org.name,
+      issuerAddress: org.address,
+      issuerGstin: needsGstin(taxMode) ? org.gstin : null,
+      requestKey: input.requestKey ?? null,
       createdAt: at,
     });
+    await tx.insert(paymentAllocations).values(alloc.map((a) => ({ id: newId("alc"), orgId: ctx.orgId, paymentId, instalmentId: a.instalmentId, amountPaise: a.amount })));
+    // The parent may have told us about this payment on the parent page.
+    if (reference) {
+      await tx
+        .update(paymentClaims)
+        .set({ status: "accepted", paymentId, handledBy: ctx.userId, handledAt: at })
+        .where(and(eq(paymentClaims.orgId, ctx.orgId), eq(paymentClaims.studentId, s.id), eq(paymentClaims.status, "pending"), eq(paymentClaims.reference, reference)));
+    }
     // A reminder that is still on the send list now asks for too much.
     await messaging().withdraw(tx, { orgId: ctx.orgId, template: "fee_reminder", guardianId: g.id }, at);
     const body = feeReceipt({ student: s.name, amount: input.amountPaise, receiptNo, institute: org.name, link: `${ctx.baseUrl}/receipt/${receiptToken}` }, g.language ?? org.language);
     await messaging().prepare(tx, [{ orgId: ctx.orgId, template: "fee_receipt", key: `receipt:${paymentId}`, to: g.phone, studentId: s.id, guardianId: g.id, body }], at);
-    return { receiptNo, receiptToken };
-  });
+    return { receiptNo, receiptToken, amount: input.amountPaise };
+  };
+  return q === ctx.db ? ctx.db.transaction(run) : run(q);
 }
 
+/** A receipt prints what was saved with it. Older receipts have no copy of the names, so those come from today's records. */
 export async function getReceipt(db: Db, token: string) {
   const [row] = await db
-    .select({ p: payments, student: students.name, grade: students.grade, guardian: guardians.name, org: orgs })
+    .select({ p: payments, student: students.name, grade: students.grade, guardian: guardians.name, org: orgs, refunded: refunds.amountPaise, refundedOn: refunds.paidOn })
     .from(payments)
     .innerJoin(students, eq(students.id, payments.studentId))
     .innerJoin(guardians, eq(guardians.id, students.guardianId))
     .innerJoin(orgs, eq(orgs.id, payments.orgId))
+    .leftJoin(refunds, eq(refunds.paymentId, payments.id))
     .where(eq(payments.receiptToken, token));
   if (!row) return null;
-  const split = row.org.gstin ? gstSplit(row.p.amountPaise) : null;
-  return { ...row, split };
+  const { mode, split } = receiptTax(row.p);
+  return {
+    ...row,
+    guardian: row.p.billedTo ?? row.guardian,
+    split,
+    taxLine: TAX_LINE[mode],
+    issuer: { name: row.p.issuerName ?? row.org.name, address: row.p.issuerAddress, gstin: needsGstin(mode) ? (row.p.issuerGstin ?? row.org.gstin) : null },
+    paidOn: paidOnOf(row.p),
+  };
 }
 
 export async function defaulterList(ctx: Ctx) {
@@ -298,7 +365,7 @@ export async function parentFees(q: Q, org: typeof orgs.$inferSelect, studentId:
     totalOutstanding: sum.totalOutstanding,
     payAmount,
     upiLink: payAmount > 0 ? upiIntent.collectLink({ vpa: org.upiVpa, payee: org.upiPayee, amount: payAmount, note: `Fee ${studentName}`.slice(0, 50), reference: `CN${studentId.slice(-10)}` }) : null,
-    payments: pays.map((p) => ({ receiptNo: p.receiptNo, receiptToken: p.receiptToken, amount: p.amountPaise, mode: p.mode, at: p.createdAt.getTime() })),
+    payments: pays.map((p) => ({ receiptNo: p.receiptNo, receiptToken: p.receiptToken, amount: p.amountPaise, mode: p.mode, paidOn: paidOnOf(p), isCancelled: p.status === "void" })),
   };
 }
 
@@ -310,19 +377,12 @@ export async function feeOverview(ctx: Ctx) {
     .innerJoin(students, eq(students.id, instalments.studentId))
     .where(and(eq(instalments.orgId, ctx.orgId), notErased))
     .orderBy(instalments.dueDate);
-  const recent = await ctx.db
-    .select({ p: payments, name: students.name })
-    .from(payments)
-    .innerJoin(students, eq(students.id, payments.studentId))
-    .where(eq(payments.orgId, ctx.orgId))
-    .orderBy(desc(payments.createdAt))
-    .limit(20);
   const org = await getOrg(ctx.db, ctx.orgId);
   const today = istDateKey(ctx.now);
   const upcoming = rows.filter((r) => outstanding(toInstalment(r.i)) > 0 && daysBetween(today, r.i.dueDate) >= 0 && daysBetween(today, r.i.dueDate) <= 14);
   return {
     upcoming: upcoming.map((r) => ({ studentId: r.i.studentId, name: r.name, dueDate: r.i.dueDate, outstanding: outstanding(toInstalment(r.i)), status: instalmentStatus(toInstalment(r.i), today, org.graceDays) })),
-    recent: recent.map((r) => ({ name: r.name, studentId: r.p.studentId, amount: r.p.amountPaise, mode: r.p.mode, receiptNo: r.p.receiptNo, receiptToken: r.p.receiptToken, at: r.p.createdAt.getTime() })),
+    recent: await listPayments(ctx),
   };
 }
 

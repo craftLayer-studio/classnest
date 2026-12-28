@@ -1,4 +1,4 @@
-import { count, sql } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 import {
   absenceAlert,
   addDays,
@@ -27,6 +27,8 @@ export const DEMO = {
   orgId: "org_demo_shikhar",
   name: "Shikhar Demo Academy",
   city: "Indore",
+  address: "2nd floor, Example Plaza, Indore 452001",
+  gstin: "23AAKFS0000D1Z5",
   owner: { name: "Rajesh Verma", phone: "+919826011111" },
   staff: { name: "Priya Joshi", phone: "+919826022222" },
   teacher: { name: "Arjun Mehta", phone: "+919826033333" },
@@ -119,7 +121,9 @@ export async function seedDemo(db: Db, now = Date.now()) {
       name: DEMO.name,
       city: DEMO.city,
       isDemo: true,
-      gstin: "23AAKFS0000D1Z5",
+      gstin: DEMO.gstin,
+      taxMode: "regular_18",
+      address: DEMO.address,
       upiVpa: "shikhar.demo@okdemo",
       upiPayee: DEMO.name,
       receiptPrefix: "SDA",
@@ -174,6 +178,19 @@ export async function seedDemo(db: Db, now = Date.now()) {
     const yesterday = new Date(now - 86_400_000);
 
     let receiptSeq = 0;
+    const savePayment = async (p: { studentId: string; guardian: string; instalmentId: string; amount: number; mode: "upi" | "cash"; reference: string | null; when: Date }) => {
+      receiptSeq++;
+      const id = newId("pay");
+      const paidOn = istDateKey(p.when.getTime());
+      const receiptNo = receiptNumber("SDA", paidOn, receiptSeq);
+      const token = newToken();
+      const tax = gstSplit(p.amount);
+      await tx.insert(t.payments).values({ id, orgId, studentId: p.studentId, amountPaise: p.amount, gstPaise: tax.gst, mode: p.mode, reference: p.reference, receiptNo, receiptToken: token, recordedBy: staff, paidOn, taxMode: "regular_18", taxablePaise: tax.taxable, cgstPaise: tax.cgst, sgstPaise: tax.sgst, billedTo: p.guardian, issuerName: DEMO.name, issuerAddress: DEMO.address, issuerGstin: DEMO.gstin, createdAt: p.when });
+      await tx.insert(t.paymentAllocations).values({ id: newId("alc"), orgId, paymentId: id, instalmentId: p.instalmentId, amountPaise: p.amount });
+      return { receiptNo, token };
+    };
+    /** First instalment of each student that is still open. */
+    const nextOpen = new Map<number, string>();
     const roster: { id: string; batch: number; name: string; phone: string; updates: boolean; active: boolean }[] = [];
     for (let i = 0; i < STUDENTS.length; i++) {
       const [name, grade, guardianName, relation] = STUDENTS[i];
@@ -219,16 +236,14 @@ export async function seedDemo(db: Db, now = Date.now()) {
         const reminders = isPast && paid < p.amount ? "D-3,D0,D+3,D+7" : isPast ? "D-3" : "";
         const late = isPast && paid < p.amount && p.dueDate < addDays(today, -5) ? 10000 : 0;
         await tx.insert(t.instalments).values({ id: insId, orgId, studentId: sid, courseId: courseIds[batchDefs[b].course], seq: p.seq, dueDate: p.dueDate, amountPaise: p.amount, paidPaise: paid, lateFeePaise: late, remindersSent: reminders });
+        if (paid < p.amount && !nextOpen.has(i)) nextOpen.set(i, insId);
         if (isPast && !pending && paid < p.amount) unpaid.push({ due: p.dueDate, amount: p.amount - paid + late });
         if (paid > 0) {
           // Most families got the D-3 reminder before paying, so the dashboard can show follow-up results.
           if (updates && rand() < 0.7) msg("fee_reminder", phone, feeReminder({ student: name, amount: p.amount, due: p.dueDate, institute: DEMO.name, link: "/p/…", overdue: false }), at(addDays(p.dueDate, -3), 600));
-          receiptSeq++;
           const payDate = addDays(p.dueDate, Math.floor(rand() * 3));
           const when = at(payDate <= today ? payDate : today, 1080 + Math.floor(rand() * 120));
-          const receiptNo = receiptNumber("SDA", istDateKey(when.getTime()), receiptSeq);
-          const token = newToken();
-          await tx.insert(t.payments).values({ id: newId("pay"), orgId, studentId: sid, amountPaise: paid, gstPaise: gstSplit(paid).gst, mode: rand() < 0.75 ? "upi" : "cash", reference: rand() < 0.75 ? `UTR${Math.floor(rand() * 1e12)}` : null, receiptNo, receiptToken: token, recordedBy: staff, createdAt: when });
+          const { receiptNo, token } = await savePayment({ studentId: sid, guardian: guardianName, instalmentId: insId, amount: paid, mode: rand() < 0.75 ? "upi" : "cash", reference: rand() < 0.75 ? `UTR${Math.floor(rand() * 1e12)}` : null, when });
           if (updates) msg("fee_receipt", phone, feeReceipt({ student: name, amount: paid, receiptNo, institute: DEMO.name, link: `/receipt/${token}` }), when);
         }
         if (isPast && paid < p.amount && updates) {
@@ -241,6 +256,14 @@ export async function seedDemo(db: Db, now = Date.now()) {
         toSend("fee_reminder", `fees:${gid}:${addDays(today, -1)}`, { to: phone, guardianId: gid, body }, yesterday);
       }
     }
+
+    // Two families paid part of their next instalment today, and a mother says on the parent page that she has paid.
+    for (const p of [{ i: 17, amount: 200_000, mode: "cash" as const, reference: null, hoursAgo: 2 }, { i: 11, amount: 300_000, mode: "upi" as const, reference: "632912345678", hoursAgo: 1 }]) {
+      const instalmentId = nextOpen.get(p.i)!;
+      await savePayment({ studentId: roster[p.i].id, guardian: STUDENTS[p.i][2], instalmentId, amount: p.amount, mode: p.mode, reference: p.reference, when: new Date(now - p.hoursAgo * 3_600_000) });
+      await tx.update(t.instalments).set({ paidPaise: p.amount }).where(eq(t.instalments.id, instalmentId));
+    }
+    await tx.insert(t.paymentClaims).values({ id: newId("clm"), orgId, studentId: roster[13].id, amountPaise: 500_000, reference: "632987654321", createdAt: new Date(now - 3 * 3_600_000) });
     await tx.update(t.orgs).set({ receiptSeq }).where(sql`id = ${orgId}`);
 
     // Attendance for the last 14 days (not today). Rohan (12) and Om (18) are chronic absentees.

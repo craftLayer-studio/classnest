@@ -1,5 +1,6 @@
 'use client';
 
+import {useState, type ComponentProps} from 'react';
 import {VStack, HStack} from '@astryxdesign/core/Layout';
 import {Grid} from '@astryxdesign/core/Grid';
 import {Text} from '@astryxdesign/core/Text';
@@ -9,13 +10,19 @@ import {Link} from '@astryxdesign/core/Link';
 import {List, ListItem} from '@astryxdesign/core/List';
 import {Table, proportional} from '@astryxdesign/core/Table';
 import type {TableColumn} from '@astryxdesign/core/Table';
-import {formatDate, formatINR, formatInstant, formatPhone} from '@/domain';
+import {Tab, TabList} from '@astryxdesign/core/TabList';
+import {formatDate, formatINR, formatPhone} from '@/domain';
+import type {PaymentRow} from '@/server/store/receipts';
 import {ActionButton, PageHeader, SectionCard, StatTile} from '../ui';
+import {Claims} from './Claims';
+import {DayClose} from './DayClose';
+import {ReceiptList} from './ReceiptList';
 
 type Def = {id: string; name: string; grade: string; guardianName: string; phone: string; overdue: number; oldestDue: string; daysLate: number; canMessage: boolean; remindersOff: boolean; lastReminder: string};
 type Up = {id: string; studentId: string; name: string; dueDate: string; outstanding: number; status: string};
 type Old = {id: string; studentId: string; name: string; guardianName: string; phone: string; amount: number; remindersOn: boolean};
-type Rec = {id: string; name: string; studentId: string; amount: number; mode: string; receiptNo: string; receiptToken: string; at: number};
+type DuesProps = {isOwner: boolean; graceDays: number; lateFee: number; defaulters: Def[]; upcoming: Up[]; old: Old[]};
+type TabName = 'dues' | 'payments' | 'claims' | 'day';
 
 /** Dues from before ClassNest. They stay silent until the owner has checked them and starts the reminders. */
 function OldDues({rows, isOwner, graceDays, lateFee}: {rows: Old[]; isOwner: boolean; graceDays: number; lateFee: number}) {
@@ -47,7 +54,7 @@ function OldDues({rows, isOwner, graceDays, lateFee}: {rows: Old[]; isOwner: boo
   );
 }
 
-export function Fees({isOwner, graceDays, lateFee, defaulters, upcoming, recent, old}: {isOwner: boolean; graceDays: number; lateFee: number; defaulters: Def[]; upcoming: Up[]; recent: Rec[]; old: Old[]}) {
+function Dues({isOwner, graceDays, lateFee, defaulters, upcoming, old}: DuesProps) {
   const total = defaulters.reduce((s, d) => s + d.overdue, 0);
   const defCols: TableColumn<Def>[] = [
     {key: 'name', header: 'Student', width: proportional(3), renderCell: r => <VStack gap={0.5}><Link href={`/app/students/${r.id}`}>{r.name}</Link><Text type="supporting" color="secondary">{r.grade}</Text></VStack>},
@@ -74,24 +81,15 @@ export function Fees({isOwner, graceDays, lateFee, defaulters, upcoming, recent,
     {key: 'dueDate', header: 'Due', width: proportional(2), renderCell: r => formatDate(r.dueDate)},
     {key: 'outstanding', header: 'Amount', width: proportional(2), align: 'end', renderCell: r => formatINR(r.outstanding)},
   ];
-  const recCols: TableColumn<Rec>[] = [
-    {key: 'receiptNo', header: 'Receipt', width: proportional(3), renderCell: r => <Link href={`/receipt/${r.receiptToken}`} target="_blank">{r.receiptNo}</Link>},
-    {key: 'name', header: 'Student', width: proportional(3)},
-    {key: 'at', header: 'When', width: proportional(2), renderCell: r => formatInstant(r.at)},
-    {key: 'amount', header: 'Amount', width: proportional(2), align: 'end', renderCell: r => `${formatINR(r.amount)} ${r.mode.toUpperCase()}`},
-  ];
   return (
     <VStack gap={6}>
-      <PageHeader
-        title="Fees and defaulters"
-        description={`Defaulters are students with an instalment more than ${graceDays} days overdue. A reminder is put on the send list 3 days before, on the due date, and 3 and 7 days after it: one a day for each family.`}
-        actions={
-          <>
-            <ActionButton label="Prepare reminders for all defaulters" variant="primary" action="remind-all" done={r => `${r.sent} reminders are on the send list. ${r.skipped} families need a call (no WhatsApp consent)`} />
-            <ActionButton label="Run scheduled reminders now" action="run-reminders" done={r => `${r.sent} reminders are on the send list, ${r.calls} families need a call, ${r.lateFees} late fees added`} />
-          </>
-        }
-      />
+      <VStack gap={3}>
+        <Text color="secondary">{`Defaulters are students with an instalment more than ${graceDays} days overdue. A reminder is put on the send list 3 days before, on the due date, and 3 and 7 days after it: one a day for each family.`}</Text>
+        <HStack gap={2} wrap="wrap">
+          <ActionButton label="Prepare reminders for all defaulters" variant="primary" action="remind-all" done={r => `${r.sent} reminders are on the send list. ${r.skipped} families need a call (no WhatsApp consent)`} />
+          <ActionButton label="Run scheduled reminders now" action="run-reminders" done={r => `${r.sent} reminders are on the send list, ${r.calls} families need a call, ${r.lateFees} late fees added`} />
+        </HStack>
+      </VStack>
       <Grid columns={{minWidth: 200, max: 3, repeat: 'fit'}} gap={4}>
         <StatTile label="Defaulters" value={String(defaulters.length)} />
         <StatTile label="Overdue amount" value={formatINR(total)} />
@@ -101,14 +99,33 @@ export function Fees({isOwner, graceDays, lateFee, defaulters, upcoming, recent,
       <SectionCard title="Defaulter list">
         <Table data={defaulters} columns={defCols} idKey="id" density="compact" emptyState={<Text color="secondary">No defaulters. Every fee is within the grace period.</Text>} />
       </SectionCard>
-      <Grid columns={{minWidth: 340, max: 2, repeat: 'fit'}} gap={4}>
-        <SectionCard title="Upcoming dues (14 days)">
-          <Table data={upcoming} columns={upCols} idKey="id" density="compact" emptyState={<Text color="secondary">Nothing due soon.</Text>} />
+      <SectionCard title="Upcoming dues (14 days)">
+        <Table data={upcoming} columns={upCols} idKey="id" density="compact" emptyState={<Text color="secondary">Nothing due soon.</Text>} />
+      </SectionCard>
+    </VStack>
+  );
+}
+
+export function Fees({dues, payments, claims, day}: {dues: DuesProps; payments: PaymentRow[]; claims: ComponentProps<typeof Claims>; day: ComponentProps<typeof DayClose>}) {
+  const [tab, setTab] = useState<TabName>('dues');
+  return (
+    <VStack gap={6}>
+      <PageHeader title="Fees" description="To record a payment, open the student." actions={<Button label="Find the student" href="/app/students" />} />
+      <TabList value={tab} onChange={v => setTab(v as TabName)} hasDivider>
+        <Tab value="dues" label="Dues" />
+        <Tab value="payments" label="Payments" />
+        <Tab value="claims" label={claims.pending.length > 0 ? `Claims (${claims.pending.length})` : 'Claims'} />
+        <Tab value="day" label="Day close" />
+      </TabList>
+      {tab === 'dues' && <Dues {...dues} />}
+      {tab === 'payments' && (
+        <SectionCard title="Latest payments">
+          <Text color="secondary">{`The newest 50. Older ones are on the page of the student. A receipt is never changed or deleted: ${dues.isOwner ? 'you' : 'only the owner'} can cancel it with a reason.`}</Text>
+          <ReceiptList rows={payments} isOwner={dues.isOwner} hasStudent />
         </SectionCard>
-        <SectionCard title="Recent payments">
-          <Table data={recent} columns={recCols} idKey="id" density="compact" />
-        </SectionCard>
-      </Grid>
+      )}
+      {tab === 'claims' && <Claims {...claims} />}
+      {tab === 'day' && <DayClose {...day} />}
     </VStack>
   );
 }

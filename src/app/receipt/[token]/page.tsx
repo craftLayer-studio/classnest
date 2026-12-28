@@ -12,8 +12,9 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
   if (!r) notFound();
   return (
     <Receipt
-      org={{ name: r.org.name, city: r.org.city, gstin: r.org.gstin, isDemo: r.org.isDemo }}
-      receipt={{ no: r.p.receiptNo, at: r.p.createdAt.getTime(), amount: r.p.amountPaise, mode: r.p.mode, reference: r.p.reference }}
+      issuer={{ ...r.issuer, city: r.org.city, isDemo: r.org.isDemo }}
+      receipt={{ no: r.p.receiptNo, paidOn: r.paidOn, at: r.p.createdAt.getTime(), amount: r.p.amountPaise, mode: r.p.mode, reference: r.p.reference, taxLine: r.taxLine }}
+      cancelled={r.p.status === "void" ? { at: r.p.voidedAt!.getTime(), refunded: r.refunded, refundedOn: r.refundedOn } : null}
       student={r.student}
       grade={r.grade}
       guardian={r.guardian}

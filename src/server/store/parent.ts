@@ -3,6 +3,7 @@ import { type ConsentPurpose } from "@/domain";
 import type { Db } from "../db/client";
 import { batches, enrolments, guardians, orgs, students } from "../db/schema";
 import { studentAttendancePercent } from "./attendance";
+import { parentClaims } from "./claims";
 import { guardianConsent, recordConsent } from "./consent";
 import { notFound } from "./core";
 import { parentFees } from "./fees";
@@ -23,10 +24,11 @@ export async function parentPage(db: Db, token: string, now: number) {
   const row = await byToken(db, token);
   if (!row) return null;
   const { s, g, org } = row;
-  const [att, results, fees, consent, bs] = await Promise.all([
+  const [att, results, fees, claims, consent, bs] = await Promise.all([
     studentAttendancePercent(db, org.id, s.id, now),
     studentResults(db, org.id, s.id),
     parentFees(db, org, s.id, s.name, now),
+    parentClaims(db, org.id, s.id, now),
     guardianConsent(db, org.id, g.id),
     db.select({ name: batches.name }).from(enrolments).innerJoin(batches, eq(batches.id, enrolments.batchId)).where(eq(enrolments.studentId, s.id)),
   ]);
@@ -37,6 +39,7 @@ export async function parentPage(db: Db, token: string, now: number) {
     attendance: att,
     results,
     fees,
+    claims,
     consent,
   };
 }

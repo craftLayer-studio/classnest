@@ -1,7 +1,7 @@
 import { instalmentStatus, istDateKey, outstanding } from "@/domain";
 import { orNotFound, pageCtx } from "@/server/context";
 import { qrDataUrl } from "@/server/qr";
-import { consentHistory, getOrg, studentDetail } from "@/server/store";
+import { consentHistory, getOrg, listPayments, studentDetail } from "@/server/store";
 import { toInstalment } from "@/server/store/fees";
 import { StudentDetail } from "@/components/app/StudentDetail";
 
@@ -11,8 +11,7 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const ctx = await pageCtx("owner", "staff");
   const d = await orNotFound(studentDetail(ctx, id));
-  const org = await getOrg(ctx.db, ctx.orgId);
-  const history = await consentHistory(ctx.db, ctx.orgId, d.guardian.id);
+  const [org, history, payments] = await Promise.all([getOrg(ctx.db, ctx.orgId), consentHistory(ctx.db, ctx.orgId, d.guardian.id), listPayments(ctx, id)]);
   const today = istDateKey(ctx.now);
   return (
     <StudentDetail
@@ -26,7 +25,8 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
         const i = toInstalment(r);
         return { id: i.id, label: r.kind === "opening" ? "Old dues" : String(i.seq), dueDate: i.dueDate, amount: i.amount, paid: i.paid, lateFee: i.lateFee, outstanding: outstanding(i), status: instalmentStatus(i, today, org.graceDays), reminders: i.remindersSent.join(", ") };
       })}
-      payments={d.payments.map((p) => ({ id: p.id, receiptNo: p.receiptNo, receiptToken: p.receiptToken, amount: p.amountPaise, mode: p.mode, reference: p.reference, at: p.createdAt.getTime() }))}
+      payments={payments}
+      today={today}
       attendance={d.attendance.map((a) => ({ id: a.id, date: a.date, status: a.status, source: a.source }))}
       parentUrl={`${ctx.baseUrl}/p/${d.student.parentToken}`}
       cardQr={await qrDataUrl(`${ctx.baseUrl}/c/${d.student.cardToken}`)}

@@ -1,10 +1,12 @@
-import { ENQUIRY_STAGES, LANGUAGES, parseClock, parseDays } from "@/domain";
+import { ENQUIRY_STAGES, LANGUAGES, parseClock, parseDays, TAX_MODES } from "@/domain";
 import { apiCtx } from "@/server/context";
 import { BadRequest, bool, handle, int, num, oneOf, optStr, paise, readBody, str, strList } from "@/server/http";
 import { importInput, MAX_IMPORT_BODY } from "@/server/import-body";
 import { resetDemo } from "@/server/seed";
 import * as store from "@/server/store";
 
+
+const PAY_MODES = ["upi", "cash", "card"] as const;
 
 const clock = (body: Record<string, unknown>, key: string) => {
   const m = parseClock(str(body, key, 5));
@@ -62,7 +64,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
 
       // Fees
       case "payment":
-        return store.recordPayment(ctx, { studentId: str(b, "studentId"), amountPaise: paise(b, "amount"), mode: oneOf(b, "mode", ["upi", "cash", "card"] as const), reference: optStr(b, "reference", 40) });
+        return store.recordPayment(ctx, {
+          studentId: str(b, "studentId"),
+          amountPaise: paise(b, "amount"),
+          mode: oneOf(b, "mode", PAY_MODES),
+          reference: optStr(b, "reference", 40),
+          paidOn: optStr(b, "paidOn", 10),
+          requestKey: optStr(b, "requestKey", 60),
+        });
+      case "void-payment":
+        return store.voidPayment(ctx, str(b, "paymentId"), str(b, "reason", 300));
+      case "refund-payment":
+        return store.refundPayment(ctx, { paymentId: str(b, "paymentId"), amountPaise: paise(b, "amount"), mode: oneOf(b, "mode", PAY_MODES), reference: optStr(b, "reference", 40), reason: str(b, "reason", 300) });
+      case "accept-claim":
+        return store.acceptClaim(ctx, str(b, "claimId"), optStr(b, "paidOn", 10));
+      case "reject-claim":
+        return store.rejectClaim(ctx, str(b, "claimId"), str(b, "reason", 200));
+      case "day-sheet":
+        return store.daySheet(ctx, str(b, "date", 10));
+      case "close-day":
+        return store.closeDay(ctx, { date: str(b, "date", 10), countedPaise: paise(b, "counted"), stamp: str(b, "stamp"), note: optStr(b, "note", 300) });
       case "remind":
         return store.sendFeeReminder(ctx, str(b, "studentId"));
       case "remind-all":
@@ -144,6 +165,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
           lateFeePaise: b.lateFee === undefined ? undefined : paise(b, "lateFee"),
           phone: b.phone === "" ? null : optStr(b, "phone", 20),
           language: b.language === undefined ? undefined : oneOf(b, "language", LANGUAGES),
+          taxMode: b.taxMode === undefined ? undefined : oneOf(b, "taxMode", TAX_MODES),
+          address: b.address === "" ? null : optStr(b, "address", 200)?.trim(),
         });
       case "run-jobs":
         store.requireRole(ctx, "owner");

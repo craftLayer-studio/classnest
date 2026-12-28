@@ -22,6 +22,13 @@
       "when": 1798498100798,
       "tag": "0002_send_list",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798498742707,
+      "tag": "0003_receipts",
+      "breakpoints": true
     }
   ]
 }

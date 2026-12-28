@@ -5,8 +5,8 @@ import type { Db } from "../db/client";
 import { createMemoryDb } from "../db/pglite";
 import * as t from "../db/schema";
 import { DEMO, resetDemo, seedDemo } from "../seed";
-import { BASE, NOW } from "./test-world";
-import { listBatches, markMessage, prepareImportConsent, recordPayment, reminderSweep, runImport, sendList, undoImport, type Ctx, type ImportInput } from ".";
+import { BASE, NOW, TODAY } from "./test-world";
+import { acceptClaim, closeDay, daySheet, listBatches, listClaims, markMessage, prepareImportConsent, recordPayment, refundPayment, reminderSweep, runImport, sendList, undoImport, voidPayment, type Ctx, type ImportInput } from ".";
 
 /*
  * Two requests at the same moment. These tests need a database of their own: the shared test world runs every
@@ -81,12 +81,71 @@ describe("send list", () => {
   });
 });
 
+describe("money", () => {
+  const dues = async (studentId: string) => (await db.select().from(t.instalments).where(eq(t.instalments.studentId, studentId))).reduce((sum, i) => sum + i.paidPaise, 0);
+  const receipts = async (studentId: string) => db.select().from(t.payments).where(eq(t.payments.studentId, studentId));
+  const student = async (name: string) => (await db.select().from(t.students).where(eq(t.students.name, name)))[0];
+
+  it("makes one receipt when Record payment is tapped twice", async () => {
+    const { id } = await student("Vihaan Gupta");
+    const before = { paid: await dues(id), receipts: (await receipts(id)).length };
+    const input = { studentId: id, amountPaise: 100_000, mode: "cash" as const, requestKey: "one-form" };
+    const [a, b] = await Promise.all([recordPayment(staff, input), recordPayment(staff, input)]);
+    expect(a).toEqual(b);
+    expect(await dues(id)).toBe(before.paid + 100_000);
+    expect(await receipts(id)).toHaveLength(before.receipts + 1);
+  });
+
+  it("puts one UPI reference on one receipt when two students are booked at once", async () => {
+    const [a, b] = [await student("Vihaan Gupta"), await student("Arjun Rathore")];
+    const upi = (studentId: string) => recordPayment(staff, { studentId, amountPaise: 100_000, mode: "upi", reference: "999988887777" });
+    expect(statuses(await Promise.allSettled([upi(a.id), upi(b.id)]))).toEqual(["fulfilled", "rejected"]);
+  });
+
+  it("cancels and refunds a receipt once", async () => {
+    const { id } = await student("Vihaan Gupta");
+    const before = await dues(id);
+    const { receiptNo } = await recordPayment(staff, { studentId: id, amountPaise: 100_000, mode: "cash" });
+    const paymentId = (await receipts(id)).find((p) => p.receiptNo === receiptNo)!.id;
+    expect(statuses(await Promise.allSettled([voidPayment(owner, paymentId, "Wrong student"), voidPayment(owner, paymentId, "Wrong student")]))).toEqual(["fulfilled", "rejected"]);
+    expect(await dues(id)).toBe(before);
+    const refund = () => refundPayment(owner, { paymentId, amountPaise: 100_000, mode: "cash", reason: "Wrong student" });
+    expect(statuses(await Promise.allSettled([refund(), refund()]))).toEqual(["fulfilled", "rejected"]);
+    expect(await db.select().from(t.refunds)).toHaveLength(1);
+  });
+
+  it("accepts a claim once, also while the desk records the same payment", async () => {
+    const [claim] = (await listClaims(staff)).pending;
+    const before = (await receipts(claim.studentId)).length;
+    const desk = recordPayment(staff, { studentId: claim.studentId, amountPaise: claim.amount, mode: "upi", reference: claim.reference });
+    expect(statuses(await Promise.allSettled([acceptClaim(staff, claim.id), acceptClaim(owner, claim.id), desk]))).toEqual(["fulfilled", "rejected", "rejected"]);
+    expect(await receipts(claim.studentId)).toHaveLength(before + 1);
+  });
+
+  it("closes a day once, and a payment at that moment is either counted or refused", async () => {
+    const day = await daySheet(staff, TODAY);
+    const close = () => closeDay(staff, { date: TODAY, countedPaise: day.cash, stamp: day.stamp });
+    const { id } = await student("Vihaan Gupta");
+    const results = await Promise.allSettled([close(), close(), recordPayment(staff, { studentId: id, amountPaise: 100_000, mode: "cash" })]);
+    expect(statuses(results)).toEqual(["fulfilled", "rejected", "rejected"]);
+    expect(await db.select().from(t.dayCloses)).toHaveLength(1);
+  });
+});
+
 describe("demo reset", () => {
   it("works after a visitor has used the new features", async () => {
     const { importId } = await runImport(owner, await sheet("Student Name\tMobile\tClass\nOm Sen\t9810000001\t10"));
     await prepareImportConsent(owner, importId!);
     await markMessage(owner, (await sendList(owner)).toSend[0].id, "sent");
+    const [claim] = (await listClaims(owner)).pending;
+    const { receiptNo } = await acceptClaim(owner, claim.id);
+    const [p] = await db.select().from(t.payments).where(eq(t.payments.receiptNo, receiptNo));
+    await voidPayment(owner, p.id, "Wrong student");
+    await refundPayment(owner, { paymentId: p.id, amountPaise: 100, mode: "cash", reason: "Wrong student" });
+    const day = await daySheet(owner, TODAY);
+    await closeDay(owner, { date: TODAY, countedPaise: day.cash, stamp: day.stamp });
     await resetDemo(db, NOW);
+    for (const table of [t.dayCloses, t.refunds]) expect(await db.select().from(table)).toHaveLength(0);
     expect((await db.select({ n: count() }).from(t.imports))[0].n).toBe(0);
     expect(await db.select().from(t.students).where(eq(t.students.name, "Om Sen"))).toHaveLength(0);
   });

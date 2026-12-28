@@ -3,6 +3,7 @@ import { addDays, attendancePercent, chronicAbsentees, funnel, istDateKey, outst
 import { attendance, enquiries, guardians, outbox, payments, students } from "../db/schema";
 import { todayBoard } from "./attendance";
 import { requireRole, type Ctx } from "./core";
+import { paidOnOf } from "./day-close";
 import { currentInstalments, defaulterList, toInstalment } from "./fees";
 import { toSendCount } from "./messages";
 
@@ -23,9 +24,8 @@ export async function ownerDashboard(ctx: Ctx) {
 
   const ins = await currentInstalments(ctx.db, ctx.orgId);
   const dueThisMonth = ins.filter((i) => i.dueDate >= monthStart && i.dueDate <= monthEnd);
-  const pays = await ctx.db.select().from(payments).where(eq(payments.orgId, ctx.orgId));
-  const monthStartAt = new Date(`${monthStart}T00:00:00+05:30`);
-  const collectedThisMonth = pays.filter((p) => p.createdAt >= monthStartAt).reduce((s, p) => s + p.amountPaise, 0);
+  const pays = await ctx.db.select().from(payments).where(and(eq(payments.orgId, ctx.orgId), eq(payments.status, "valid")));
+  const collectedThisMonth = pays.filter((p) => paidOnOf(p) >= monthStart).reduce((s, p) => s + p.amountPaise, 0);
   const dueTotal = dueThisMonth.reduce((s, i) => s + i.amountPaise + i.lateFeePaise, 0);
   const dueCollected = dueThisMonth.reduce((s, i) => s + Math.min(i.paidPaise, i.amountPaise + i.lateFeePaise), 0);
   const overdueNow = ins.filter((i) => i.dueDate < today).reduce((s, i) => s + outstanding(toInstalment(i)), 0);

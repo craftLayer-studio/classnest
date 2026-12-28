@@ -31,7 +31,7 @@ const NAV: {href: string; label: string; icon: typeof ChartBarIcon; roles: Role[
   {href: '/app/attendance', label: 'Attendance', icon: ClipboardDocumentCheckIcon, roles: ['owner', 'staff', 'teacher']},
   {href: '/app/students', label: 'Students', icon: UserGroupIcon, roles: ['owner', 'staff']},
   {href: '/app/batches', label: 'Batches & timetable', icon: CalendarDaysIcon, roles: ['owner', 'staff', 'teacher']},
-  {href: '/app/fees', label: 'Fees & defaulters', icon: BanknotesIcon, roles: ['owner', 'staff']},
+  {href: '/app/fees', label: 'Fees', icon: BanknotesIcon, roles: ['owner', 'staff']},
   {href: '/app/tests', label: 'Tests & marks', icon: DocumentChartBarIcon, roles: ['owner', 'staff', 'teacher']},
   {href: '/app/enquiries', label: 'Enquiries', icon: FunnelIcon, roles: ['owner', 'staff']},
   {href: '/app/messages', label: 'Send list', icon: ChatBubbleLeftRightIcon, roles: ['owner', 'staff']},
@@ -42,9 +42,10 @@ const OWNER_NAV = [
   {href: '/app/settings', label: 'Settings', icon: Cog6ToothIcon},
 ];
 
-export function StaffShell({children, org, user, role, isDemo, toSend}: {children: ReactNode; org: string; user: string; role: Role; isDemo: boolean; toSend: number}) {
+export function StaffShell({children, org, user, role, isDemo, toSend, claims}: {children: ReactNode; org: string; user: string; role: Role; isDemo: boolean; toSend: number; claims: number}) {
   const path = usePathname();
   const router = useRouter();
+  const waiting: Record<string, number> = {'/app/messages': toSend, '/app/fees': claims};
   const selected = (href: string) => (href === '/app' ? path === '/app' : path.startsWith(href));
 
   return (
@@ -81,7 +82,7 @@ export function StaffShell({children, org, user, role, isDemo, toSend}: {childre
                 icon={n.icon}
                 href={n.href}
                 isSelected={selected(n.href)}
-                endContent={n.href === '/app/messages' && toSend > 0 ? <Badge label={String(toSend)} variant="warning" /> : undefined}
+                endContent={waiting[n.href] > 0 ? <Badge label={String(waiting[n.href])} variant="warning" /> : undefined}
               />
             ))}
           </SideNavSection>

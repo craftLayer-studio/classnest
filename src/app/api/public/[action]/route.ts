@@ -1,7 +1,7 @@
 import { getDb } from "@/server/db/client";
-import { BadRequest, bool, handle, oneOf, optStr, readBody, str } from "@/server/http";
+import { BadRequest, bool, handle, oneOf, optStr, paise, readBody, str } from "@/server/http";
 import { clientKey, rateLimit } from "@/server/rate-limit";
-import { bookDemo, parentSetConsent, selfCheckIn, submitConsent } from "@/server/store";
+import { bookDemo, claimPayment, parentSetConsent, selfCheckIn, submitConsent } from "@/server/store";
 import { CONSENT_PURPOSES } from "@/domain";
 
 /** Public endpoints reached from QR codes and WhatsApp links. No login; rate-limited per client and token. */
@@ -43,6 +43,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       }
       case "consent":
         return submitConsent(db, token, { child_data: bool(body, "child_data"), service_updates: bool(body, "service_updates"), marketing: bool(body, "marketing") }, now);
+      case "claim":
+        if (!rateLimit(`claim:${ip}`, 10, 10 * 60_000)) throw new BadRequest("Too many tries. Please wait 10 minutes or call the institute.", 429);
+        return claimPayment(db, token, { amountPaise: paise(body, "amount"), reference: str(body, "reference", 60) }, now);
       case "parent-consent":
         return parentSetConsent(db, token, oneOf(body, "purpose", CONSENT_PURPOSES), bool(body, "granted"), now);
       default:

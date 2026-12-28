@@ -1,6 +1,6 @@
 import { and, count, desc, eq, inArray, ne } from "drizzle-orm";
 import { isDateKey, istDateKey, normalizeIndianPhone, planInstalments, type DateKey, type Language, type Paise } from "@/domain";
-import { attendance, batches, consentRequests, courses, enquiries, enrolments, guardians, instalments, marks, payments, students } from "../db/schema";
+import { attendance, batches, consentRequests, courses, enquiries, enrolments, guardians, instalments, marks, paymentClaims, payments, students } from "../db/schema";
 import { forgetMessages } from "../adapters/messaging";
 import { guardianConsent, guardianConsentMap, sendConsentRequest } from "./consent";
 import { newCardCode, newId, newToken, notFound, requireRole, StoreError, type Ctx, type Q } from "./core";
@@ -129,14 +129,13 @@ export async function lockGuardian(tx: Q, orgId: string, guardianId: string) {
 export async function studentDetail(ctx: Ctx, studentId: string) {
   requireRole(ctx, "owner", "staff");
   const { s, g } = await getStudentRecord(ctx.db, ctx.orgId, studentId);
-  const [bs, ins, pays, att, consent] = await Promise.all([
+  const [bs, ins, att, consent] = await Promise.all([
     ctx.db.select({ id: batches.id, name: batches.name }).from(enrolments).innerJoin(batches, eq(batches.id, enrolments.batchId)).where(and(eq(enrolments.studentId, studentId), eq(enrolments.orgId, ctx.orgId))),
     ctx.db.select().from(instalments).where(and(eq(instalments.studentId, studentId), eq(instalments.orgId, ctx.orgId))).orderBy(instalments.dueDate, instalments.seq),
-    ctx.db.select().from(payments).where(and(eq(payments.studentId, studentId), eq(payments.orgId, ctx.orgId))).orderBy(desc(payments.createdAt)),
     ctx.db.select().from(attendance).where(and(eq(attendance.studentId, studentId), eq(attendance.orgId, ctx.orgId))).orderBy(desc(attendance.date)).limit(30),
     guardianConsent(ctx.db, ctx.orgId, g.id),
   ]);
-  return { student: s, guardian: g, batches: bs, instalments: ins, payments: pays, attendance: att, consent };
+  return { student: s, guardian: g, batches: bs, instalments: ins, attendance: att, consent };
 }
 
 /**
@@ -163,7 +162,7 @@ export async function deleteStudent(ctx: Ctx, studentId: string) {
       await tx.delete(students).where(own);
       return { receiptsKept: 0 };
     }
-    for (const table of [attendance, marks, enrolments, consentRequests]) {
+    for (const table of [attendance, marks, enrolments, consentRequests, paymentClaims]) {
       await tx.delete(table).where(and(eq(table.orgId, ctx.orgId), eq(table.studentId, studentId)));
     }
     await tx.delete(instalments).where(and(eq(instalments.orgId, ctx.orgId), eq(instalments.studentId, studentId), eq(instalments.paidPaise, 0)));

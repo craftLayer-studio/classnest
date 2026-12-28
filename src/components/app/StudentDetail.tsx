@@ -1,6 +1,6 @@
 'use client';
 
-import {useState} from 'react';
+import {useRef, useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {VStack, HStack} from '@astryxdesign/core/Layout';
 import {Grid} from '@astryxdesign/core/Grid';
@@ -8,7 +8,7 @@ import {Text} from '@astryxdesign/core/Text';
 import {Badge} from '@astryxdesign/core/Badge';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
-import {Link} from '@astryxdesign/core/Link';
+import {DateInput} from '@astryxdesign/core/DateInput';
 import {NumberInput} from '@astryxdesign/core/NumberInput';
 import {Selector} from '@astryxdesign/core/Selector';
 import {TextInput} from '@astryxdesign/core/TextInput';
@@ -17,10 +17,13 @@ import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {Table, proportional} from '@astryxdesign/core/Table';
 import type {TableColumn} from '@astryxdesign/core/Table';
 import {useToast} from '@astryxdesign/core/Toast';
-import {attendancePercent, formatDate, formatINR, formatInstant, formatPhone, LANGUAGE_LABEL, LANGUAGES, PURPOSE_LABEL, type ConsentPurpose, type Language} from '@/domain';
+import {addDays, attendancePercent, formatDate, formatINR, formatInstant, formatPhone, LANGUAGE_LABEL, LANGUAGES, PAYMENT_BACK_DAYS, PURPOSE_LABEL, type ConsentPurpose, type Language} from '@/domain';
+import type {PaymentRow} from '@/server/store/receipts';
 import {post} from '@/lib/api';
+import {iso} from '@/lib/dates';
 import {ActionButton, PageHeader, SectionCard, useAction} from '../ui';
 import {QrImage} from '../QrImage';
+import {ReceiptList} from './ReceiptList';
 
 type Inst = {
   id: string;
@@ -33,15 +36,6 @@ type Inst = {
   status: string;
   reminders: string;
 }
-type Pay = {
-  id: string;
-  receiptNo: string;
-  receiptToken: string;
-  amount: number;
-  mode: string;
-  reference: string | null;
-  at: number;
-}
 
 const INSTITUTE_LANGUAGE = 'institute';
 
@@ -53,11 +47,26 @@ const INST_BADGE: Record<string, {label: string; variant: 'success' | 'neutral' 
   defaulting: {label: 'Defaulting', variant: 'error'},
 };
 
-function PaymentForm({studentId, due}: {studentId: string; due: number}) {
+function PaymentForm({student: s, due, today}: {student: {id: string; name: string}; due: number; today: string}) {
   const [amount, setAmount] = useState(due / 100);
   const [mode, setMode] = useState('upi');
   const [ref, setRef] = useState('');
+  const [paidOn, setPaidOn] = useState(today);
+  const requestKey = useRef<string | null>(null);
   const {run, busy, error} = useAction();
+  const text = formatINR(Math.round(amount * 100));
+
+  async function save() {
+    if (!window.confirm(`Record ${text} by ${mode === 'cash' ? 'cash' : mode === 'upi' ? 'UPI' : 'card'} for ${s.name}, paid on ${formatDate(paidOn)}?`)) return;
+    // A second try after a lost connection sends the same key, so the server never makes two receipts of it.
+    requestKey.current ??= crypto.randomUUID();
+    const r = await run('payment', {studentId: s.id, amount, mode, reference: mode === 'upi' ? ref : undefined, paidOn, requestKey: requestKey.current}, x => `Receipt ${x.receiptNo} for ${formatINR(x.amount as number)} created`);
+    if (!r) return;
+    requestKey.current = null;
+    setAmount(0);
+    setRef('');
+  }
+
   return (
     <VStack gap={3}>
       <HStack gap={3} wrap="wrap" vAlign="end">
@@ -68,7 +77,8 @@ function PaymentForm({studentId, due}: {studentId: string; due: number}) {
           <SegmentedControlItem value="card" label="Card" />
         </SegmentedControl>
         {mode === 'upi' && <TextInput label="UPI reference (UTR)" value={ref} onChange={setRef} placeholder="From the bank app" />}
-        <Button label="Record payment" variant="primary" isLoading={busy} onClick={() => run('payment', {studentId, amount, mode, reference: ref || undefined}, r => `Receipt ${r.receiptNo} created`)} />
+        <DateInput label="Paid on" min={iso(addDays(today, -PAYMENT_BACK_DAYS))} max={iso(today)} value={iso(paidOn)} onChange={v => setPaidOn(v ?? today)} />
+        <Button label={`Record ${text}`} variant="primary" isLoading={busy} isDisabled={amount <= 0} onClick={save} />
       </HStack>
       <Text type="supporting" color="secondary">Check the credit in your bank or UPI app first. The amount is applied to the oldest dues.</Text>
       {error && <Banner status="error" title={error} />}
@@ -117,7 +127,8 @@ export function StudentDetail(props: {
   consent: Record<ConsentPurpose, boolean>;
   history: {id: string; purpose: ConsentPurpose; granted: boolean; channel: string; notice: string; at: number}[];
   instalments: Inst[];
-  payments: Pay[];
+  payments: PaymentRow[];
+  today: string;
   attendance: {id: string; date: string; status: 'present' | 'absent'; source: string}[];
   parentUrl: string;
   cardQr: string;
@@ -132,12 +143,6 @@ export function StudentDetail(props: {
     {key: 'outstanding', header: 'Balance', width: proportional(2), align: 'end', renderCell: r => formatINR(r.outstanding)},
     {key: 'status', header: 'Status', width: proportional(2), renderCell: r => <Badge label={INST_BADGE[r.status].label} variant={INST_BADGE[r.status].variant} />},
     {key: 'reminders', header: 'Reminders prepared', width: proportional(2), renderCell: r => <Text type="supporting" color="secondary">{r.reminders || '–'}</Text>},
-  ];
-  const payCols: TableColumn<Pay>[] = [
-    {key: 'receiptNo', header: 'Receipt', width: proportional(3), renderCell: r => <Link href={`/receipt/${r.receiptToken}`} target="_blank">{r.receiptNo}</Link>},
-    {key: 'at', header: 'Date', width: proportional(2), renderCell: r => formatInstant(r.at)},
-    {key: 'mode', header: 'Mode', width: proportional(1), renderCell: r => r.mode.toUpperCase()},
-    {key: 'amount', header: 'Amount', width: proportional(2), align: 'end', renderCell: r => formatINR(r.amount)},
   ];
   const histCols: TableColumn<(typeof props.history)[number]>[] = [
     {key: 'at', header: 'When', width: proportional(2), renderCell: r => formatInstant(r.at)},
@@ -204,12 +209,12 @@ export function StudentDetail(props: {
       <SectionCard title={`Fees · ${formatINR(due)} due now`}>
         <VStack gap={4}>
           <Table data={props.instalments} columns={instCols} idKey="id" density="compact" />
-          {props.instalments.some(i => i.outstanding > 0) && <PaymentForm key={due} studentId={s.id} due={due} />}
+          {props.instalments.some(i => i.outstanding > 0) && <PaymentForm key={due} student={s} due={due} today={props.today} />}
         </VStack>
       </SectionCard>
 
       <SectionCard title="Receipts">
-        <Table data={props.payments} columns={payCols} idKey="id" density="compact" emptyState={<Text color="secondary">No payments yet.</Text>} />
+        <ReceiptList rows={props.payments} isOwner={props.role === 'owner'} hasStudent={false} />
       </SectionCard>
 
       <SectionCard title="Consent ledger">

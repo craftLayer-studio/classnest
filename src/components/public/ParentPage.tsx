@@ -12,9 +12,10 @@ import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
 import {List, ListItem} from '@astryxdesign/core/List';
 import {Table, proportional} from '@astryxdesign/core/Table';
 import type {TableColumn} from '@astryxdesign/core/Table';
-import {formatDate, formatINR, formatInstant, PURPOSE_LABEL, type ConsentPurpose} from '@/domain';
+import {formatDate, formatINR, PURPOSE_LABEL, type ConsentPurpose} from '@/domain';
 import type {parentPage} from '@/server/store/parent';
 import {post} from '@/lib/api';
+import {ClaimNotes, PaidClaim} from './PaidClaim';
 import {PublicShell} from './PublicShell';
 import {QrImage} from '../QrImage';
 
@@ -93,6 +94,7 @@ export function ParentPage({token, data, upiQr}: {token: string; data: Data; upi
         <Card>
           <VStack gap={3}>
             <Heading level={2}>Fees</Heading>
+            <ClaimNotes claims={data.claims} />
             {fees.payAmount > 0 && fees.upiLink ? (
               <VStack gap={3}>
                 <Text weight="semibold">{fees.dueNow > 0 ? `${formatINR(fees.dueNow)} due now` : `Next instalment ${formatINR(fees.payAmount)}`}</Text>
@@ -106,6 +108,7 @@ export function ParentPage({token, data, upiQr}: {token: string; data: Data; upi
                   </VStack>
                 )}
                 <Text type="supporting" color="secondary">The institute confirms your payment. The receipt then shows on this page.</Text>
+                <PaidClaim key={fees.payAmount} token={token} amount={fees.payAmount} />
               </VStack>
             ) : (
               <Banner status="success" title="No fees due" />
@@ -115,7 +118,7 @@ export function ParentPage({token, data, upiQr}: {token: string; data: Data; upi
               <VStack gap={1}>
                 <Text type="label">Receipts</Text>
                 {fees.payments.map(p => (
-                  <Link key={p.receiptToken} href={`/receipt/${p.receiptToken}`}>{`${p.receiptNo} · ${formatINR(p.amount)} · ${formatInstant(p.at)}`}</Link>
+                  <Link key={p.receiptToken} href={`/receipt/${p.receiptToken}`}>{`${p.receiptNo} · ${formatINR(p.amount)} · ${formatDate(p.paidOn)}${p.isCancelled ? ' · Cancelled' : ''}`}</Link>
                 ))}
               </VStack>
             )}

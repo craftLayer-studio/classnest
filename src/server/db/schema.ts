@@ -1,5 +1,6 @@
 import { boolean, index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { LANGUAGES } from "../../domain/messages";
+import { TAX_MODES } from "../../domain/receipts";
 import { MESSAGE_STATUSES } from "../../domain/send-list";
 
 /**
@@ -16,6 +17,10 @@ export const orgs = pgTable("orgs", {
   city: text("city").notNull(),
   isDemo: boolean("is_demo").notNull().default(false),
   gstin: text("gstin"),
+  /** Null: never chosen. Then the GSTIN decides (`taxModeOf`). */
+  taxMode: text("tax_mode", { enum: TAX_MODES }),
+  /** Printed on receipts. */
+  address: text("address"),
   upiVpa: text("upi_vpa").notNull(),
   upiPayee: text("upi_payee").notNull(),
   receiptPrefix: text("receipt_prefix").notNull(),
@@ -233,9 +238,102 @@ export const payments = pgTable(
     receiptNo: text("receipt_no").notNull(),
     receiptToken: text("receipt_token").notNull().unique(),
     recordedBy: text("recorded_by").references(() => users.id),
+    /** A receipt is never edited or deleted. A mistake makes it void, and its number stays used. */
+    status: text("status", { enum: ["valid", "void"] }).notNull().default("valid"),
+    /** Day the money came in. Null on receipts from before this column: the day they were recorded. */
+    paidOn: text("paid_on"),
+    voidedBy: text("voided_by").references(() => users.id),
+    voidedAt: timestamp("voided_at", { withTimezone: true, mode: "date" }),
+    voidReason: text("void_reason"),
+    /** Own copy of everything the receipt prints, so later changes of the settings do not reach it. Null on older receipts. */
+    taxMode: text("tax_mode", { enum: TAX_MODES }),
+    taxablePaise: integer("taxable_paise"),
+    cgstPaise: integer("cgst_paise"),
+    sgstPaise: integer("sgst_paise"),
+    billedTo: text("billed_to"),
+    issuerName: text("issuer_name"),
+    issuerAddress: text("issuer_address"),
+    issuerGstin: text("issuer_gstin"),
+    /** Made by the form. A second request with the same key returns the first receipt. */
+    requestKey: text("request_key"),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("payments_receipt_uq").on(t.orgId, t.receiptNo)],
+  (t) => [
+    uniqueIndex("payments_receipt_uq").on(t.orgId, t.receiptNo),
+    uniqueIndex("payments_request_uq").on(t.orgId, t.requestKey),
+    index("payments_org_created_idx").on(t.orgId, t.createdAt),
+  ],
+);
+
+/** Which instalments a payment settled, so a void puts the money back where it was. */
+export const paymentAllocations = pgTable(
+  "payment_allocations",
+  {
+    id: id(),
+    orgId: orgId(),
+    paymentId: text("payment_id").notNull().references(() => payments.id, { onDelete: "cascade" }),
+    instalmentId: text("instalment_id").notNull().references(() => instalments.id, { onDelete: "cascade" }),
+    amountPaise: integer("amount_paise").notNull(),
+  },
+  (t) => [index("payment_allocations_payment_idx").on(t.paymentId)],
+);
+
+/** Money given back for a void receipt. One per receipt. */
+export const refunds = pgTable(
+  "refunds",
+  {
+    id: id(),
+    orgId: orgId(),
+    studentId: text("student_id").notNull().references(() => students.id, { onDelete: "cascade" }),
+    paymentId: text("payment_id").notNull().references(() => payments.id, { onDelete: "cascade" }),
+    amountPaise: integer("amount_paise").notNull(),
+    mode: text("mode", { enum: ["upi", "cash", "card"] }).notNull(),
+    reference: text("reference"),
+    reason: text("reason").notNull(),
+    approvedBy: text("approved_by").references(() => users.id),
+    paidOn: text("paid_on").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("refunds_payment_uq").on(t.paymentId), index("refunds_org_paid_idx").on(t.orgId, t.paidOn)],
+);
+
+/** "I have paid" from the parent page. It changes no dues: only an accepted claim makes a receipt. */
+export const paymentClaims = pgTable(
+  "payment_claims",
+  {
+    id: id(),
+    orgId: orgId(),
+    studentId: text("student_id").notNull().references(() => students.id, { onDelete: "cascade" }),
+    amountPaise: integer("amount_paise").notNull(),
+    reference: text("reference").notNull(),
+    status: text("status", { enum: ["pending", "accepted", "rejected"] }).notNull().default("pending"),
+    /** Why it was rejected. The parent sees it. */
+    reason: text("reason"),
+    paymentId: text("payment_id").references(() => payments.id, { onDelete: "set null" }),
+    handledBy: text("handled_by").references(() => users.id),
+    handledAt: timestamp("handled_at", { withTimezone: true, mode: "date" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("payment_claims_org_status_idx").on(t.orgId, t.status), index("payment_claims_student_idx").on(t.studentId)],
+);
+
+/** One cash count. It covers every day after the one before, and those days take no more payments. */
+export const dayCloses = pgTable(
+  "day_closes",
+  {
+    id: id(),
+    orgId: orgId(),
+    fromDate: text("from_date").notNull(),
+    date: text("date").notNull(),
+    expectedCashPaise: integer("expected_cash_paise").notNull(),
+    countedCashPaise: integer("counted_cash_paise").notNull(),
+    upiPaise: integer("upi_paise").notNull(),
+    cardPaise: integer("card_paise").notNull(),
+    note: text("note"),
+    closedBy: text("closed_by").references(() => users.id),
+    closedAt: timestamp("closed_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (t) => [uniqueIndex("day_closes_org_date_uq").on(t.orgId, t.date)],
 );
 
 export const tests = pgTable("tests", {

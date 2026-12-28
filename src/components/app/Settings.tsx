@@ -10,15 +10,16 @@ import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {NumberInput} from '@astryxdesign/core/NumberInput';
+import {TextArea} from '@astryxdesign/core/TextArea';
 import {RadioList, RadioListItem} from '@astryxdesign/core/RadioList';
 import {Selector} from '@astryxdesign/core/Selector';
 import {Table, proportional} from '@astryxdesign/core/Table';
 import type {TableColumn} from '@astryxdesign/core/Table';
-import {formatPhone, LANGUAGE_LABEL, LANGUAGES, type Language} from '@/domain';
+import {formatPhone, LANGUAGE_LABEL, LANGUAGES, TAX_MODE_LABEL, TAX_MODES, type Language, type TaxMode} from '@/domain';
 import {post} from '@/lib/api';
 import {PageHeader, SectionCard, useAction} from '../ui';
 
-type Org = {name: string; city: string; upiVpa: string; upiPayee: string; gstin: string; alertMode: string; graceDays: number; lateFee: number; isDemo: boolean; phone: string; language: Language};
+type Org = {name: string; city: string; upiVpa: string; upiPayee: string; gstin: string; alertMode: string; graceDays: number; lateFee: number; isDemo: boolean; phone: string; language: Language; taxMode: TaxMode; address: string};
 type S = {id: string; name: string; phone: string; role: string};
 
 export function Settings({org, staff}: {org: Org; staff: S[]}) {
@@ -37,7 +38,9 @@ export function Settings({org, staff}: {org: Org; staff: S[]}) {
         <VStack gap={3}>
           <Grid columns={{minWidth: 220, max: 2, repeat: 'fit'}} gap={3}>
             <TextInput label="Institute name" value={f.name} onChange={v => setF({...f, name: v})} width="100%" />
-            <TextInput label="GSTIN" isOptional description="Receipts show CGST and SGST when set" value={f.gstin} onChange={v => setF({...f, gstin: v.toUpperCase()})} width="100%" />
+            <TextArea label="Address on receipts" isOptional rows={2} value={f.address} onChange={v => setF({...f, address: v})} width="100%" />
+            <Selector label="GST on fees" description="Ask your chartered accountant which one is right and to approve the text on the receipt. A change counts for new receipts only." options={TAX_MODES.map(m => ({value: m as string, label: TAX_MODE_LABEL[m]}))} value={f.taxMode} onChange={v => setF({...f, taxMode: v as TaxMode})} width="100%" />
+            <TextInput label="GSTIN" isOptional description="Needed when you are registered or in the composition scheme" value={f.gstin} onChange={v => setF({...f, gstin: v.toUpperCase()})} width="100%" />
             <TextInput label="UPI ID for fees" value={f.upiVpa} onChange={v => setF({...f, upiVpa: v})} placeholder="name@bank" width="100%" />
             <TextInput label="UPI payee name" value={f.upiPayee} onChange={v => setF({...f, upiPayee: v})} width="100%" />
             <TextInput label="Number parents can call" isOptional description="Printed in absence messages. Mobile number, 10 digits." value={f.phone} onChange={v => setF({...f, phone: v})} width="100%" />
@@ -51,7 +54,7 @@ export function Settings({org, staff}: {org: Org; staff: S[]}) {
           </RadioList>
           {error && <Banner status="error" title={error} />}
           <HStack>
-            <Button label="Save settings" variant="primary" isLoading={busy} onClick={() => run('settings', {name: f.name, gstin: f.gstin, upiVpa: f.upiVpa, upiPayee: f.upiPayee, graceDays: f.graceDays, lateFee: f.lateFee, alertMode: f.alertMode, phone: f.phone, language: f.language}, () => 'Settings saved')} />
+            <Button label="Save settings" variant="primary" isLoading={busy} onClick={() => run('settings', {name: f.name, address: f.address, taxMode: f.taxMode, gstin: f.gstin, upiVpa: f.upiVpa, upiPayee: f.upiPayee, graceDays: f.graceDays, lateFee: f.lateFee, alertMode: f.alertMode, phone: f.phone, language: f.language}, () => 'Settings saved')} />
           </HStack>
         </VStack>
       </SectionCard>
