@@ -74,12 +74,13 @@ Sign in at `/login`. The OTP is shown on screen (demo mode).
 
 1. **Student check-in** – open `/q/demo-entrance-7Qm2xK9pLs` (the entrance QR) and enter card code `AARAV001`. The demo accepts any batch that meets today so it works at any hour.
 2. **Kiosk** – on `/app/attendance`, type a card code (or open a card QR `/c/<code>` while signed in). Press **Close register** on a batch that has started: you see the names first, and only after you confirm are they marked absent and one message prepared for each opted-in parent (see `/app/messages`). If more than half of a batch of 6 or more is missing, it first asks "Was the class held?". From 15 minutes after the start an open register shows "Not closed yet". Signed in as the teacher you see only your own batches.
-3. **Admission + parental consent** – add a student on `/app/students`. The guardian gets a consent link on WhatsApp (outbox). A pending example: `/consent/demo-consent-Meher-4kPz`.
-4. **Fees** – `/app/fees` lists defaulters; send reminders with a UPI link, or record a UPI/cash payment on a student page to issue a GST receipt (`/receipt/<token>`).
-5. **Parent page** – `/p/demo-parent-aarav-Xk29Lq`: report card with rank and class average, attendance, fees with a `upi://pay` link and QR, and consent choices (easy opt-out).
-6. **Admissions** – parents scan the poster QR `/e/demo-poster-Vb4nT8rWc2` to book a demo class. Leads appear on `/app/enquiries`; move stages, admit in one tap, or send an offer to marketing opt-ins only.
-7. **Tests** – `/app/tests`: enter marks, see ranks, publish to send report-card links.
-8. **Owner** – `/app` (attendance % of closed registers, collected vs due, conversion, follow-up results), `/app/qr` (printable entrance, poster and ID-card QR sheet), `/app/settings` (UPI ID, GSTIN, grace days, late fee, alert mode, demo reset).
+3. **Bring in a student sheet** – `/app/students/import` (button **Import from Excel** on Students). Press **Fill in an example**, then **Continue**. You see which column goes where, what is not imported, who is new, who is already here, and which rows have a problem. Choose a batch for "Class 10", press **Check again**, then **Import**. Old dues appear on `/app/fees` under **Old dues from your import**; parents get no reminder for them until the owner presses **Start reminders**. **Undo** on the import page works for 24 hours.
+4. **Admission + parental consent** – add a student on `/app/students`. The guardian gets a consent link on WhatsApp (outbox). A pending example: `/consent/demo-consent-Meher-4kPz`.
+5. **Fees** – `/app/fees` lists defaulters; send reminders with a UPI link, or record a UPI/cash payment on a student page to issue a GST receipt (`/receipt/<token>`).
+6. **Parent page** – `/p/demo-parent-aarav-Xk29Lq`: report card with rank and class average, attendance, fees with a `upi://pay` link and QR, and consent choices (easy opt-out).
+7. **Admissions** – parents scan the poster QR `/e/demo-poster-Vb4nT8rWc2` to book a demo class. Leads appear on `/app/enquiries`; move stages, admit in one tap, or send an offer to marketing opt-ins only.
+8. **Tests** – `/app/tests`: enter marks, see ranks, publish to send report-card links.
+9. **Owner** – `/app` (attendance % of closed registers, collected vs due, conversion, follow-up results), `/app/qr` (printable entrance, poster and ID-card QR sheet), `/app/settings` (UPI ID, GSTIN, grace days, late fee, alert mode, demo reset).
 
 ## Features: built vs planned
 
@@ -87,6 +88,7 @@ Sign in at `/login`. The OTP is shown on screen (demo mode).
 |---|---|
 | Batches, courses, timetable with room/teacher clash detection | Built |
 | Students and guardians, minimal fields, consent ledger (DPDP) | Built |
+| Student import from a paste (Excel, Google Sheets) or a CSV file, with old dues, a preview and undo | Built |
 | Entrance QR self check-in, ID-card kiosk scan, one-tap staff marking | Built |
 | Close register: names first, then absences and one prepared message per absent student (arrival messages as opt-in setting) | Built (simulated WhatsApp) |
 | Teachers see and mark only their own batches, tests and marks (checked on the server) | Built |
@@ -97,7 +99,7 @@ Sign in at `/login`. The OTP is shown on screen (demo mode).
 | Tests, marks, ranks, parent report-card page | Built |
 | Owner dashboard and printable QR sheet | Built |
 | Holidays, cancelled classes, substitutes, late and leave marks, corrections of past days, stored register state | Planned ([build spec](docs/08-build-spec.md)) |
-| Excel import, offline staff app, SMS fallback, Razorpay webhooks, AutoPay | Planned |
+| Import of `.xlsx` files, offline staff app, SMS fallback, Razorpay webhooks, AutoPay | Planned |
 | Homework/notes, teacher payouts, Hindi and regional languages, multi-branch | Planned |
 
 ## Deploy (Cloudflare Workers)
@@ -126,7 +128,7 @@ Call `POST /api/cron` with `Authorization: Bearer $CRON_SECRET` every few minute
 
 ## Children's data
 
-Students are treated as minors by default. Only name, class, batches, attendance, marks and fees are stored, plus the guardian's name and WhatsApp number; no date of birth, address, photo or student phone. The guardian consents from their own phone with separate, unticked choices (class record, service updates, offers); every choice is a `consent_records` row with purpose, notice version, channel and time. Utility messages need service-update consent, offers need marketing consent, and nothing is ever sent to students. No ads and no behavioural tracking. Parents can change choices on their page; owners can erase a student record. If the student has paid, the payments and receipts stay (with the student's name and class and the guardian's name), and attendance, marks, batches, unpaid dues, the consent link, the card code and the parent link are deleted or replaced.
+Students are treated as minors by default. Only name, class, section, batches, admission number, joining date, attendance, marks and fees are stored, plus the guardian's name and WhatsApp number; no date of birth, address, photo or student phone. A student sheet is read in the browser: columns like Aadhaar, religion, category, address or date of birth are never sent to the server, and the sheet itself is not kept. Imported students wait for the guardian's consent like any other new student. The guardian consents from their own phone with separate, unticked choices (class record, service updates, offers); every choice is a `consent_records` row with purpose, notice version, channel and time. Utility messages need service-update consent, offers need marketing consent, and nothing is ever sent to students. No ads and no behavioural tracking. Parents can change choices on their page; owners can erase a student record. If the student has paid, the payments and receipts stay (with the student's name and class and the guardian's name), and attendance, marks, batches, unpaid dues, the consent link, the card code and the parent link are deleted or replaced.
 
 ## Documents
 

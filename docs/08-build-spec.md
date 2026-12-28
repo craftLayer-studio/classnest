@@ -1,6 +1,10 @@
 # 08 Build spec — ClassNest
 
-> **Status, 29 December 2026:** the safety fixes that need no database change are done. Where this file says what the code does "today", it means the code before those fixes; the [README](../README.md) says what is built now. Features that need new tables are not built yet.
+> **Status, 29 December 2026:** the safety fixes that need no database change are done. Where this file says what the code does "today", it means the code before those fixes; the [README](../README.md) says what is built now. Features that need new tables are built on the branch `next`. Nothing there is live until the owner agrees to run the migrations.
+>
+> | Slice | State | Migration |
+> |---|---|---|
+> | 1. Import students and opening dues | On branch `next`, needs migration 0001. `.xlsx` files are not read yet | `0001_student_import.sql` |
 
 This file turns [07-deep-research.md](07-deep-research.md) into work. "What the code does" was read from the source on 2026-12-29, not from the README. Numbers marked **(estimate)** are our choice and can change after pilots.
 
@@ -84,6 +88,14 @@ Moves activation. **Story:** as an owner, I paste my student sheet and see my re
 4. An Aadhaar column is listed as not imported, and no stored value contains it.
 5. Total fee ₹12,000 and paid ₹5,000 gives one opening instalment of ₹7,000, no payment row, and the reminder job sends nothing for it.
 6. Undo removes the import. After one payment, undo is refused.
+
+**Built, and decided on the way**
+
+- No course fee plan is created for any row, with or without opening dues, unless the owner picks a start date for new fees. A row that is fully paid in the sheet would otherwise be billed again.
+- An admission number that belongs to another child is a problem row, not "already here". Many sheets hold roll numbers, which start again in every class.
+- The columns are matched in the browser, and only the matched ones are sent.
+- Undo is also refused once marks exist for a student of the import.
+- The consent notice names the admission number and the joining date, so it has a new version. A lawyer must read it before release.
 
 ### 2. WhatsApp by hand: the send list
 Moves activation and retention. **Story:** as front desk, I open today's list, tap each parent, press send in WhatsApp, and the app remembers who was told.

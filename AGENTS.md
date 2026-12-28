@@ -79,7 +79,7 @@ MVP web app: Next.js 16 (App Router, webpack), React 19, TypeScript strict, Astr
 
 | Path | What lives there |
 |---|---|
-| `src/domain/` | Pure business rules, no React/Next/IO: money (paise), IST time, phone (E.164), schedule and clash detection, attendance, fees (instalments, reminders, GST, defaulters, refunds), marks (rank, grade), enquiry pipeline, consent purposes, message templates. Unit tests sit next to each file. |
+| `src/domain/` | Pure business rules, no React/Next/IO: money (paise), IST time, phone (E.164), schedule and clash detection, attendance, fees (instalments, reminders, GST, defaulters, refunds), sheet (reading pasted cells and CSV), student-import (columns, checks, duplicates), marks (rank, grade), enquiry pipeline, consent purposes, message templates. Unit tests sit next to each file. |
 | `src/server/db/` | `schema.ts` (every business table has `org_id`), `client.ts` (driver selection: Hyperdrive per request on Workers, `DATABASE_URL` or PGlite on Node; migrations and auto-seed on Node only), `pglite.ts` (dev/test DB; swapped for `pglite.workers.ts` in the Cloudflare build), `postgres.ts`, `migrations/` (drizzle-kit SQL, committed), `migrate-cli.ts`, `seed-cli.ts`. |
 | `src/server/store/` | Use cases and data access. Every function takes a `Ctx` (db, orgId from the signed session, user, role, clock, base URL) or a public token, filters by `org_id`, checks roles with `requireRole`, and throws `StoreError(status, message)` for user-facing errors. |
 | `src/server/adapters/` | Integration seams: `messaging.ts` (simulated WhatsApp writes to `outbox`), `payments.ts` (UPI intent links). |
@@ -101,8 +101,10 @@ MVP web app: Next.js 16 (App Router, webpack), React 19, TypeScript strict, Astr
 - Nobody becomes absent by a timer, a job or by opening a page. `closeRegister` is the only code that marks an unmarked student absent or prepares an absence message, and only for names the person confirmed. There is no stored "closed" flag yet: `registerSummary` reads the state from the marks (limits in [docs/08](docs/08-build-spec.md#interim-behaviour-without-a-schema-change)).
 - Never delete a `students` row that has payments: `payments.student_id` cascades. Go through `deleteStudent`, which keeps the row with status `left`, and put `notErased` in every query that lists students or dues.
 - Screens say a message is "prepared" or "simulated", never "sent" or "delivered", while the messaging adapter is the simulated one.
+- An import records no consent, no payment and no message. Old dues are one instalment of kind `opening` with `reminders_on` false; every reminder and late fee must check `reminders_on`. `planStudentImport` decides for the preview and for the import, so both show the same result.
+- Columns that match `isPrivateColumn` never leave the browser and are refused by the server.
 - Phones are E.164 (`+91…`) via `normalizeIndianPhone`.
-- Students are minors by default. Keep the student record minimal (no DOB, address, photo or student phone). Messages go only to guardians or enquirers, utility messages need `service_updates` consent, offers need `marketing` consent. Consent is append-only in `consent_records`. No ads, analytics or behavioural tracking.
+- Students are minors by default. Keep the student record minimal (no DOB, address, photo or student phone). A new stored field goes into the consent notice, with a new `NOTICE_VERSION`. Messages go only to guardians or enquirers, utility messages need `service_updates` consent, offers need `marketing` consent. Consent is append-only in `consent_records`. No ads, analytics or behavioural tracking.
 - Cloudflare Workers: no filesystem writes or long-lived timers at runtime, never share a DB client across requests, keep PGlite out of the Worker bundle. Never deploy or create Cloudflare resources from an agent run.
 - Integrations stay behind adapters with a simulated default. No real keys, paid services or third-party network calls.
 - Public tokens and card codes are random (`newToken`, `newCardCode`), never sequential ids. Public endpoints are rate-limited.
