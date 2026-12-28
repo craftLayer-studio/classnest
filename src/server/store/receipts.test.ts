@@ -74,7 +74,19 @@ describe("cancelling a receipt", () => {
     await pay(50_000);
     expect(await paid()).toEqual([200_000, 150_000]);
     expect(await voidPayment(w.owner, p.id, "Bounced")).toMatchObject({ fromNewest: true });
-    expect(await paid()).toEqual([50_000, 0]);
+    // The ₹500 of the newer receipt stays on the instalment it settled.
+    expect(await paid()).toEqual([0, 50_000]);
+  });
+
+  it("never takes an old receipt out of the money of a newer one", async () => {
+    const old = await paymentOf((await pay(200_000)).receiptNo);
+    await w.db.delete(t.paymentAllocations).where(eq(t.paymentAllocations.paymentId, old.id));
+    const newer = await paymentOf((await pay(200_000)).receiptNo);
+    expect(await paid()).toEqual([200_000, 200_000]);
+    await voidPayment(w.owner, old.id, "Wrong student");
+    expect(await paid()).toEqual([0, 200_000]);
+    await voidPayment(w.owner, newer.id, "Wrong student");
+    expect(await paid()).toEqual([0, 0]);
   });
 
   it("needs the owner and a reason, and takes the receipt message off the send list", async () => {

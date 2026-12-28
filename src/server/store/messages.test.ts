@@ -9,6 +9,7 @@ import {
   deleteStudent,
   markMessage,
   openMessage,
+  ownerDashboard,
   parentSetConsent,
   publishTest,
   recordPayment,
@@ -100,6 +101,39 @@ describe("one fee reminder for a family", () => {
     expect(receipt).toMatchObject({ template: "fee_receipt", student: "Vihaan Gupta" });
     // The rest is still due, so a person can ask for it the same day.
     expect(await sendFeeReminder(later(w.staff, 1), s.id)).toEqual({ prepared: true });
+  });
+
+  it("keeps asking for the brother or sister when one child is paid", async () => {
+    await makeSiblings("Aarav Sharma", "Ishita Patel");
+    await setDues("Aarav Sharma", [["2026-11-22", 4000]]);
+    await setDues("Ishita Patel", [["2026-11-22", 2500]]);
+    const { id } = await w.student("Aarav Sharma");
+    await sendFeeReminder(w.staff, id);
+    await recordPayment(w.staff, { studentId: id, amountPaise: 400_000, mode: "cash" });
+    const reminders = (await sendList(w.staff)).toSend.filter((m) => m.template === "fee_reminder");
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0].body).toContain("Ishita Patel");
+    expect(reminders[0].body).toContain("₹2,500");
+    expect(reminders[0].body).not.toContain("Aarav Sharma");
+  });
+
+  it("cannot go back on the list after the fee is paid", async () => {
+    const s = await w.student("Vihaan Gupta");
+    await sendFeeReminder(w.staff, s.id);
+    const [item] = (await sendList(w.staff)).toSend;
+    await markMessage(w.staff, item.id, "skipped");
+    await recordPayment(w.staff, { studentId: s.id, amountPaise: 100_000, mode: "cash" });
+    await expect(markMessage(w.staff, item.id, "back")).rejects.toThrow(/cannot go back/);
+    expect((await row(item.id)).status).toBe("skipped");
+  });
+});
+
+describe("messages on the dashboard", () => {
+  it("does not count messages from before the send list as sent, except in the demo", async () => {
+    await w.db.insert(t.outbox).values({ id: "msg_old", orgId: DEMO.orgId, channel: "whatsapp", category: "utility", template: "fee_reminder", toPhone: "+919826011111", body: "Old", costPaise: 0, status: "simulated", createdAt: new Date(NOW - 86_400_000) });
+    expect((await ownerDashboard(w.owner)).messages).toMatchObject({ total: 0, remindersSent: 0 });
+    await w.db.update(t.orgs).set({ isDemo: true }).where(eq(t.orgs.id, DEMO.orgId));
+    expect((await ownerDashboard(w.owner)).messages).toMatchObject({ total: 1, remindersSent: 1 });
   });
 });
 

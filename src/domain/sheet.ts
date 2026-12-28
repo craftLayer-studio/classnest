@@ -50,10 +50,13 @@ export function parseSheet(text: string): SheetRow[] {
   return records.map((cells, i) => ({ row: i + 1, cells: cells.map(cleanCell) })).filter((r) => r.cells.some((c) => c !== ""));
 }
 
+/** Starts a formula in Excel. A plain number or phone number may start with + or -. */
+const startsFormula = (value: string) => /^[=@\t]/.test(value) || (/^[+-]/.test(value) && !/^[+-][\d\s.,-]*$/.test(value));
+
 /** CSV text that Excel opens as UTF-8. A cell that would start a formula gets an apostrophe; `parseSheet` drops it again. */
 export function toCsv(rows: string[][]): string {
   const cell = (value: string) => {
-    const safe = /^([=@\t]|[+-](?![\d\s]|$))/.test(value) ? `'${value}` : value;
+    const safe = startsFormula(value) ? `'${value}` : value;
     return /[",;\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };
   return `\ufeff${rows.map((r) => r.map(cell).join(",")).join("\r\n")}`;

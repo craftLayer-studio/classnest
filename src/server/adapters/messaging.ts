@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { messageExpiry, TEMPLATE_CATEGORY, type TemplateName } from "@/domain";
 import { outbox } from "../db/schema";
 import { newId, type Q } from "../store/core";
@@ -91,7 +91,8 @@ export const sendByHand: MessagingAdapter = {
     );
     const taken = await q.update(outbox).set({ status: "expired" }).where(and(live, eq(outbox.status, "to_send"))).returning({ id: outbox.id });
     // Somebody opened this one in WhatsApp. It loses its link, and the person can still say that it was sent.
-    await q.update(outbox).set({ expiresAt: at }).where(and(live, eq(outbox.status, "opened")));
+    // One that a person already marked keeps its mark, and cannot go back on the list with the old text.
+    await q.update(outbox).set({ expiresAt: at }).where(and(live, inArray(outbox.status, ["opened", "sent_by_hand", "called", "skipped", "simulated"])));
     return taken.length;
   },
 };

@@ -96,6 +96,15 @@ describe("money", () => {
     expect(await receipts(id)).toHaveLength(before.receipts + 1);
   });
 
+  it("does not hide a changed amount behind the receipt that was already saved", async () => {
+    const { id } = await student("Vihaan Gupta");
+    const input = { studentId: id, amountPaise: 100_000, mode: "cash" as const, requestKey: "changed-form" };
+    const { receiptNo } = await recordPayment(staff, input);
+    const count = (await receipts(id)).length;
+    await expect(recordPayment(staff, { ...input, amountPaise: 80_000 })).rejects.toThrow(`Receipt ${receiptNo} for ₹1,000 is already saved`);
+    expect(await receipts(id)).toHaveLength(count);
+  });
+
   it("puts one UPI reference on one receipt when two students are booked at once", async () => {
     const [a, b] = [await student("Vihaan Gupta"), await student("Arjun Rathore")];
     const upi = (studentId: string) => recordPayment(staff, { studentId, amountPaise: 100_000, mode: "upi", reference: "999988887777" });

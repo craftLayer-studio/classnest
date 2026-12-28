@@ -5,6 +5,7 @@ import {
   familyFeeReminder,
   feeReceipt,
   feeReminder,
+  formatINR,
   instalmentStatus,
   isDateKey,
   istDateKey,
@@ -94,9 +95,10 @@ export async function recordPayment(ctx: Ctx, input: PaymentInput, q: Q = ctx.db
     const { s, g } = await getStudentRecord(tx, ctx.orgId, input.studentId);
     if (input.requestKey) {
       const [saved] = await tx.select({ receiptNo: payments.receiptNo, receiptToken: payments.receiptToken, amount: payments.amountPaise }).from(payments).where(and(eq(payments.orgId, ctx.orgId), eq(payments.studentId, s.id), eq(payments.requestKey, input.requestKey)));
+      if (saved && saved.amount !== input.amountPaise) throw new StoreError(409, `Receipt ${saved.receiptNo} for ${formatINR(saved.amount)} is already saved from this form. Reload the page. If the amount is wrong, the owner can cancel that receipt.`);
       if (saved) return saved;
     }
-    await lockGuardian(tx, ctx.orgId, g.id);
+    const guardian = await lockGuardian(tx, ctx.orgId, g.id);
     const rows = await studentInstalments(tx, ctx.orgId, s.id);
     let alloc;
     try {
@@ -152,7 +154,8 @@ export async function recordPayment(ctx: Ctx, input: PaymentInput, q: Q = ctx.db
         .where(and(eq(paymentClaims.orgId, ctx.orgId), eq(paymentClaims.studentId, s.id), eq(paymentClaims.status, "pending"), eq(paymentClaims.reference, reference)));
     }
     // A reminder that is still on the send list now asks for too much.
-    await messaging().withdraw(tx, { orgId: ctx.orgId, template: "fee_reminder", guardianId: g.id }, at);
+    const waiting = await messaging().withdraw(tx, { orgId: ctx.orgId, template: "fee_reminder", guardianId: g.id }, at);
+    if (waiting > 0) await remindSiblings(tx, ctx, guardian, s.id);
     const body = feeReceipt({ student: s.name, amount: input.amountPaise, receiptNo, institute: org.name, link: `${ctx.baseUrl}/receipt/${receiptToken}` }, g.language ?? org.language);
     await messaging().prepare(tx, [{ orgId: ctx.orgId, template: "fee_receipt", key: `receipt:${paymentId}`, to: g.phone, studentId: s.id, guardianId: g.id, body }], at);
     return { receiptNo, receiptToken, amount: input.amountPaise };
@@ -266,6 +269,12 @@ async function prepareReminder(tx: Q, job: ReminderJob, guardian: typeof guardia
 }
 
 const dueForReminder = (rows: FamilyRow[], today: string) => rows.filter((r) => daysBetween(today, r.i.dueDate) <= REMINDER_LEAD_DAYS);
+
+/** A family reminder left the list because one child paid. What the brothers and sisters owe still needs one. */
+async function remindSiblings(tx: Q, job: ReminderJob, guardian: typeof guardians.$inferSelect, paidFor: string) {
+  const rows = dueForReminder(await familyInstalments(tx, job.orgId, guardian.id), istDateKey(job.now));
+  if (rows.some((r) => r.i.studentId !== paidFor)) await prepareReminder(tx, job, guardian, rows);
+}
 
 /** "Prepare reminder" for one student. The text covers the whole family. Fee reminders are utility messages: service_updates consent is enough. */
 export async function sendFeeReminder(ctx: Ctx, studentId: string) {

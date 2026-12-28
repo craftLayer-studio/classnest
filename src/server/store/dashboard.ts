@@ -6,6 +6,7 @@ import { requireRole, type Ctx } from "./core";
 import { paidOnOf } from "./day-close";
 import { currentInstalments, defaulterList, toInstalment } from "./fees";
 import { toSendCount } from "./messages";
+import { getOrg } from "./org";
 
 /** Owner dashboard: attendance %, fees collected vs due this month, enquiry conversion, messages marked as sent. */
 export async function ownerDashboard(ctx: Ctx) {
@@ -36,8 +37,10 @@ export async function ownerDashboard(ctx: Ctx) {
   const poster = funnel(enq.filter((e) => e.source === "poster_qr").map((e) => e.stage as EnquiryStage));
 
   const msgs = await ctx.db.select().from(outbox).where(and(eq(outbox.orgId, ctx.orgId), gte(outbox.createdAt, new Date(ctx.now - 30 * 86_400_000))));
-  // Only messages a person marked as sent count as told. In the demo they are simulated.
-  const told = msgs.filter((m) => m.status === "sent_by_hand" || m.status === "sent" || m.status === "simulated");
+  // Only messages a person marked as sent count as told. In the demo they are simulated. In a real institute
+  // "simulated" is a message from before the send list, which reached nobody.
+  const { isDemo } = await getOrg(ctx.db, ctx.orgId);
+  const told = msgs.filter((m) => m.status === "sent_by_hand" || m.status === "sent" || (isDemo && m.status === "simulated"));
   const byTemplate = new Map<string, number>();
   for (const m of told) byTemplate.set(m.template, (byTemplate.get(m.template) ?? 0) + 1);
 

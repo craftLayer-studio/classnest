@@ -29,8 +29,11 @@ describe("reading pasted cells and CSV files", () => {
   });
 
   it("writes a CSV that comes back unchanged and starts no formula in Excel", () => {
-    const rows = [["Name", "Mobile", "Reason"], ['Aarav "AJ", Sharma', "+91 98260 11111", "No, really"], ["=HYPERLINK(1)", "-", ""]];
+    const rows = [["Name", "Mobile", "Reason"], ['Aarav "AJ", Sharma', "+91 98260 11111", "No, really"], ["=HYPERLINK(1)", "-", ""], ['+1+HYPERLINK("http://x","y")', "-2+3+cmd|' /C calc'!A0", "-1,500.50"]];
     expect(toCsv(rows)).toContain("'=HYPERLINK(1)");
+    expect(toCsv(rows)).toContain(`"'+1+HYPERLINK`);
+    expect(toCsv(rows)).toContain("'-2+3+cmd");
+    expect(toCsv(rows)).toContain(',+91 98260 11111,');
     expect(cells(toCsv(rows))).toEqual(rows);
   });
 });

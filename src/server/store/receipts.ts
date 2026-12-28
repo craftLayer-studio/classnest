@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { isUpiReference, istDateKey, MIN_REASON, normalReference, takeBack, type Paise } from "@/domain";
 import { messaging } from "../adapters/messaging";
@@ -19,9 +19,22 @@ async function lockReceipt(tx: Q, ctx: Ctx, paymentId: string) {
   return { p, guardianId: student.guardianId };
 }
 
+/** What an old receipt can have settled: the paid part of each instalment without the money of newer receipts. */
+async function paidByOldReceipts(tx: Q, ctx: Ctx, p: typeof payments.$inferSelect) {
+  const dues = await tx.select().from(instalments).where(and(eq(instalments.orgId, ctx.orgId), eq(instalments.studentId, p.studentId)));
+  const newer = await tx
+    .select({ instalmentId: paymentAllocations.instalmentId, amount: paymentAllocations.amountPaise })
+    .from(paymentAllocations)
+    .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
+    .where(and(eq(paymentAllocations.orgId, ctx.orgId), eq(payments.studentId, p.studentId), eq(payments.status, "valid"), ne(payments.id, p.id)));
+  const taken = (id: string) => newer.filter((a) => a.instalmentId === id).reduce((sum, a) => sum + a.amount, 0);
+  return dues.map((d) => ({ id: d.id, dueDate: d.dueDate, seq: d.seq, paid: Math.max(0, d.paidPaise - taken(d.id)) }));
+}
+
 /**
  * Cancel a receipt. It is never edited or deleted: it keeps its number and shows "Cancelled". The money goes back
- * on the instalments it settled. Receipts from before allocations take it from the newest paid instalment first.
+ * on the instalments it settled. Receipts from before allocations take it from the newest paid instalment first,
+ * and never from money that a newer receipt settled.
  */
 export async function voidPayment(ctx: Ctx, paymentId: string, reasonText: string) {
   requireRole(ctx, "owner");
@@ -31,8 +44,7 @@ export async function voidPayment(ctx: Ctx, paymentId: string, reasonText: strin
     const { p, guardianId } = await lockReceipt(tx, ctx, paymentId);
     if (p.status === "void") throw new StoreError(409, `Receipt ${p.receiptNo} is already cancelled`);
     const saved = await tx.select().from(paymentAllocations).where(and(eq(paymentAllocations.paymentId, p.id), eq(paymentAllocations.orgId, ctx.orgId)));
-    const dues = await tx.select().from(instalments).where(and(eq(instalments.orgId, ctx.orgId), eq(instalments.studentId, p.studentId)));
-    const back = saved.length > 0 ? saved.map((a) => ({ instalmentId: a.instalmentId, amount: a.amountPaise })) : takeBack(dues.map((d) => ({ id: d.id, dueDate: d.dueDate, seq: d.seq, paid: d.paidPaise })), p.amountPaise);
+    const back = saved.length > 0 ? saved.map((a) => ({ instalmentId: a.instalmentId, amount: a.amountPaise })) : takeBack(await paidByOldReceipts(tx, ctx, p), p.amountPaise);
     for (const b of back) {
       await tx.update(instalments).set({ paidPaise: sql`${instalments.paidPaise} - ${b.amount}` }).where(and(eq(instalments.id, b.instalmentId), eq(instalments.orgId, ctx.orgId)));
     }

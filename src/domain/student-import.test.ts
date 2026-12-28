@@ -74,6 +74,14 @@ describe("checking the rows", () => {
     expect(p.ready.map((r) => r.openingDues)).toEqual([650_000, 0]);
   });
 
+  it("reads an empty balance as nothing due, works it out when the sheet says what was paid, and asks when it cannot know", () => {
+    const noPaid = plan("Student Name\tMobile\tClass\tTotal Fee\tBalance\nA One\t9826011111\t10\t12000\t\nB Two\t9826011112\t10\t12000\t3000");
+    expect(noPaid.ready.map((r) => r.openingDues)).toEqual([0, 300_000]);
+    const both = plan(`${HEAD}\nA One\t9826011111\t10\t\t\t\t12000\t5000\t\nB Two\t9826011112\t10\t\t\t\t12000\t\t`);
+    expect(both.ready.map((r) => r.openingDues)).toEqual([700_000]);
+    expect(both.problems.map((r) => r.reasons)).toEqual([["Paid and pending are both empty. Write 0 in one of them"]]);
+  });
+
   it("takes the discount off the total fee", () => {
     const p = plan("Student Name\tMobile\tClass\tTotal Fee\tDiscount\tPaid\nA One\t9826011111\t10\t12000\t2000\t5000");
     expect(p.ready[0].openingDues).toBe(500_000);
@@ -160,10 +168,17 @@ describe("choosing the batch", () => {
 describe("students who are already here", () => {
   const existing = [{ name: "Aarav Sharma", phone: "+919826011111", admissionNo: "A-1" }];
 
-  it("skips the same phone and name, whatever the case and spaces, and the same admission number", () => {
-    const p = plan("Student Name\tMobile\tClass\tAdm No\nAARAV   sharma\t09826011111\t10\t\nAarav S\t9826011111\t10\ta-1", {}, existing);
+  it("skips the same phone and name, whatever the case and spaces", () => {
+    const p = plan("Student Name\tMobile\tClass\tAdm No\nAARAV   sharma\t09826011111\t10\ta-1", {}, existing);
     expect(p.ready).toEqual([]);
-    expect(p.alreadyHere.map((r) => r.row)).toEqual([2, 3]);
+    expect(p.alreadyHere.map((r) => r.row)).toEqual([2]);
+  });
+
+  it("gives back a child with the same phone and number but another name: it may be a brother or sister", () => {
+    const p = plan("Student Name\tMobile\tClass\tRoll No\nAarav\t9826011112\t10\t5\nAnaya\t9826011112\t8\t5");
+    expect(p.ready.map((r) => r.name)).toEqual(["Aarav"]);
+    expect(p.alreadyHere).toEqual([]);
+    expect(p.problems.map((r) => r.reasons)).toEqual([["Admission number 5 already belongs to Aarav (row 2), with the same mobile number. Same child: leave this row out. Brother or sister: clear the number"]]);
   });
 
   it("treats the same phone with another name as a sibling", () => {

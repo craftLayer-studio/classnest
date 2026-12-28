@@ -181,6 +181,11 @@ function readOpeningDues(c: Cells, reasons: string[]): Paise {
   if (reasons.length > before) return 0;
   if (paid > 0 && !c.total) reasons.push("Paid is filled but the total fee is empty");
   else if (total - discount - paid < 0) reasons.push("Paid is more than the total fee");
+  // An empty balance means that nothing is due, unless the sheet has a paid column too. Then the two amounts decide.
+  else if (c.pending !== undefined && !c.paid && total > discount) {
+    if (c.paid !== undefined) reasons.push("Paid and pending are both empty. Write 0 in one of them");
+    return 0;
+  }
   return Math.max(0, total - discount - paid);
 }
 
@@ -300,12 +305,14 @@ export function planStudentImport(p: { request: ImportRequest; batches: ImportBa
     const twin = reasons.length ? undefined : known.samePerson(student);
     const holder = reasons.length || twin ? undefined : known.sameNumber(student);
     const where = (k: Known) => (k.row ? ` (row ${k.row})` : "");
-    if (twin || (holder && holder.phone === student.phone)) {
-      const k = (twin ?? holder)!;
-      plan.alreadyHere.push({ row, name: student.name, note: k.row ? `Same as row ${k.row}` : `Already here as ${k.name}` });
+    if (twin) {
+      plan.alreadyHere.push({ row, name: student.name, note: twin.row ? `Same as row ${twin.row}` : `Already here as ${twin.name}` });
       continue;
     }
-    if (holder) reasons.push(`Admission number ${student.admissionNo} already belongs to ${holder.name}${where(holder)}`);
+    if (holder) {
+      const isSamePhone = holder.phone === student.phone;
+      reasons.push(`Admission number ${student.admissionNo} already belongs to ${holder.name}${where(holder)}${isSamePhone ? ", with the same mobile number. Same child: leave this row out. Brother or sister: clear the number" : ""}`);
+    }
     if (reasons.length || !batch) {
       plan.problems.push({ row, name: student.name, reasons });
       continue;
