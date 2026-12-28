@@ -1,13 +1,13 @@
 import { findClashes } from "@/domain";
 import { pageCtx } from "@/server/context";
-import { listBatches, listCourses, listStaff, toSlot } from "@/server/store";
+import { listCourses, listStaff, toSlot, visibleBatches } from "@/server/store";
 import { Batches } from "@/components/app/Batches";
 
 export const metadata = { title: "Batches and timetable" };
 
 export default async function BatchesPage() {
   const ctx = await pageCtx();
-  const [batches, courses, staff] = await Promise.all([listBatches(ctx.db, ctx.orgId), listCourses(ctx.db, ctx.orgId), listStaff(ctx)]);
+  const [batches, courses, staff] = await Promise.all([visibleBatches(ctx), listCourses(ctx.db, ctx.orgId), listStaff(ctx)]);
   const clashes = findClashes(batches.map(toSlot));
   return (
     <Batches

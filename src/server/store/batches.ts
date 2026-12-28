@@ -33,6 +33,25 @@ export async function listBatches(q: Q, orgId: string) {
   return rows.map((r) => ({ ...r.batch, daysList: parseDays(r.batch.days), courseName: r.courseName, teacherName: r.teacherName, enrolled: count.get(r.batch.id) ?? 0 }));
 }
 
+/** SQL filter for the batches this person may work with: a teacher only their own, owner and front desk all. */
+export function batchScope(ctx: Pick<Ctx, "orgId" | "role" | "userId">) {
+  return and(eq(batches.orgId, ctx.orgId), ctx.role === "teacher" ? eq(batches.teacherId, ctx.userId) : undefined);
+}
+
+/** Batches this person may see on a screen, with the same scope. */
+export async function visibleBatches(ctx: Ctx) {
+  const all = await listBatches(ctx.db, ctx.orgId);
+  return ctx.role === "teacher" ? all.filter((b) => b.teacherId === ctx.userId) : all;
+}
+
+/** Load one batch and check that this person may work with it. */
+export async function getBatch(ctx: Ctx, batchId: string, q: Q = ctx.db) {
+  const [b] = await q.select().from(batches).where(and(eq(batches.id, batchId), eq(batches.orgId, ctx.orgId)));
+  if (!b) notFound("Batch");
+  if (ctx.role === "teacher" && b.teacherId !== ctx.userId) throw new StoreError(403, "This is not one of your batches");
+  return b;
+}
+
 export function toSlot(b: { id: string; name: string; days: string; startMin: number; endMin: number; room: string; teacherId: string | null }): BatchSlot {
   return { id: b.id, name: b.name, days: parseDays(b.days), startMin: b.startMin, endMin: b.endMin, room: b.room, teacherId: b.teacherId };
 }

@@ -1,13 +1,13 @@
 import { istDateKey } from "@/domain";
 import { pageCtx } from "@/server/context";
-import { listBatches, listTests } from "@/server/store";
+import { listTests, visibleBatches } from "@/server/store";
 import { Tests } from "@/components/app/Tests";
 
 export const metadata = { title: "Tests and marks" };
 
 export default async function TestsPage() {
   const ctx = await pageCtx();
-  const [tests, batches] = await Promise.all([listTests(ctx), listBatches(ctx.db, ctx.orgId)]);
+  const [tests, batches] = await Promise.all([listTests(ctx), visibleBatches(ctx)]);
   return (
     <Tests
       today={istDateKey(ctx.now)}

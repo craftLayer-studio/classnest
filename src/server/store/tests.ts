@@ -2,6 +2,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { classAverage, grade, isDateKey, percent, rankScores, reportCardMessage, trend, validateScore } from "@/domain";
 import { messaging } from "../adapters/messaging";
 import { batches, enrolments, guardians, marks, students, tests } from "../db/schema";
+import { batchScope, getBatch } from "./batches";
 import { guardianConsentMap } from "./consent";
 import { newId, notFound, requireRole, StoreError, type Ctx, type Q } from "./core";
 import { getOrg } from "./org";
@@ -11,7 +12,7 @@ export async function listTests(ctx: Ctx) {
     .select({ t: tests, batchName: batches.name })
     .from(tests)
     .innerJoin(batches, eq(batches.id, tests.batchId))
-    .where(eq(tests.orgId, ctx.orgId))
+    .where(and(eq(tests.orgId, ctx.orgId), batchScope(ctx)))
     .orderBy(desc(tests.heldOn))
     .then((rows) => rows.map((r) => ({ ...r.t, batchName: r.batchName })));
 }
@@ -21,21 +22,21 @@ export async function createTest(ctx: Ctx, input: { batchId: string; name: strin
   if (!input.name.trim() || input.name.length > 80) throw new StoreError(400, "Test name is required");
   if (!Number.isInteger(input.maxMarks) || input.maxMarks < 1 || input.maxMarks > 1000) throw new StoreError(400, "Maximum marks must be 1 to 1000");
   if (!isDateKey(input.heldOn)) throw new StoreError(400, "Date is invalid");
-  const [b] = await ctx.db.select().from(batches).where(and(eq(batches.id, input.batchId), eq(batches.orgId, ctx.orgId)));
-  if (!b) notFound("Batch");
+  const b = await getBatch(ctx, input.batchId);
   const id = newId("tst");
   await ctx.db.insert(tests).values({ id, orgId: ctx.orgId, batchId: b.id, name: input.name.trim(), maxMarks: input.maxMarks, heldOn: input.heldOn, createdAt: new Date(ctx.now) });
   return { id };
 }
 
-async function getTest(q: Q, orgId: string, testId: string) {
-  const [t] = await q.select().from(tests).where(and(eq(tests.id, testId), eq(tests.orgId, orgId)));
-  return t ?? notFound("Test");
+/** Load a test and its batch. A teacher gets only tests of their own batches. */
+async function getTest(ctx: Ctx, testId: string) {
+  const [t] = await ctx.db.select().from(tests).where(and(eq(tests.id, testId), eq(tests.orgId, ctx.orgId)));
+  if (!t) notFound("Test");
+  return { t, b: await getBatch(ctx, t.batchId) };
 }
 
 export async function testDetail(ctx: Ctx, testId: string) {
-  const t = await getTest(ctx.db, ctx.orgId, testId);
-  const [b] = await ctx.db.select().from(batches).where(eq(batches.id, t.batchId));
+  const { t, b } = await getTest(ctx, testId);
   const roster = await ctx.db
     .select({ id: students.id, name: students.name })
     .from(enrolments)
@@ -58,7 +59,7 @@ export async function testDetail(ctx: Ctx, testId: string) {
 /** Save marks for a test. `score: null` clears a mark (absent from the test). */
 export async function saveMarks(ctx: Ctx, testId: string, entries: { studentId: string; score: number | null }[]) {
   requireRole(ctx, "owner", "teacher", "staff");
-  const t = await getTest(ctx.db, ctx.orgId, testId);
+  const { t } = await getTest(ctx, testId);
   const roster = new Set(
     (await ctx.db.select({ id: enrolments.studentId }).from(enrolments).where(and(eq(enrolments.batchId, t.batchId), eq(enrolments.orgId, ctx.orgId)))).map((r) => r.id),
   );
@@ -81,7 +82,7 @@ export async function saveMarks(ctx: Ctx, testId: string, entries: { studentId: 
 /** Publish results: each opted-in guardian gets a WhatsApp link to the report card. */
 export async function publishTest(ctx: Ctx, testId: string) {
   requireRole(ctx, "owner", "teacher");
-  const t = await getTest(ctx.db, ctx.orgId, testId);
+  const { t } = await getTest(ctx, testId);
   const org = await getOrg(ctx.db, ctx.orgId);
   const rows = await ctx.db
     .select({ name: students.name, parentToken: students.parentToken, guardianId: students.guardianId, phone: guardians.phone })
