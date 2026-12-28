@@ -15,7 +15,9 @@ import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/Segment
 import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {Table, proportional} from '@astryxdesign/core/Table';
 import type {TableColumn} from '@astryxdesign/core/Table';
+import {useToast} from '@astryxdesign/core/Toast';
 import {attendancePercent, formatDate, formatINR, formatInstant, formatPhone, PURPOSE_LABEL, type ConsentPurpose} from '@/domain';
+import {post} from '@/lib/api';
 import {ActionButton, PageHeader, SectionCard, useAction} from '../ui';
 import {QrImage} from '../QrImage';
 
@@ -63,11 +65,44 @@ function PaymentForm({studentId, due}: {studentId: string; due: number}) {
           <SegmentedControlItem value="card" label="Card" />
         </SegmentedControl>
         {mode === 'upi' && <TextInput label="UPI reference (UTR)" value={ref} onChange={setRef} placeholder="From the bank app" />}
-        <Button label="Record payment" variant="primary" isLoading={busy} onClick={() => run('payment', {studentId, amount, mode, reference: ref || undefined}, r => `Receipt ${r.receiptNo} created and sent`)} />
+        <Button label="Record payment" variant="primary" isLoading={busy} onClick={() => run('payment', {studentId, amount, mode, reference: ref || undefined}, r => `Receipt ${r.receiptNo} created`)} />
       </HStack>
       <Text type="supporting" color="secondary">Check the credit in your bank or UPI app first. The amount is applied to the oldest dues.</Text>
       {error && <Banner status="error" title={error} />}
     </VStack>
+  );
+}
+
+function EraseStudent({student: s, receipts}: {student: {id: string; name: string}; receipts: number}) {
+  const router = useRouter();
+  const toast = useToast();
+  const kept = `${receipts} fee receipt${receipts === 1 ? '' : 's'}`;
+  async function erase() {
+    const warning = receipts
+      ? `Erase ${s.name}? Attendance, marks, batches, unpaid dues and the parent link are deleted. ${kept} will be kept. This cannot be undone.`
+      : `Delete all records for ${s.name}? This cannot be undone.`;
+    if (!window.confirm(warning)) return;
+    try {
+      const r = await post<{receiptsKept: number}>('/api/staff/delete-student', {studentId: s.id});
+      toast({body: r.receiptsKept ? `Student erased. Fee receipts kept: ${r.receiptsKept}.` : 'Student deleted.'});
+      router.push('/app/students');
+    } catch (e) {
+      toast({body: (e as Error).message, type: 'error'});
+    }
+  }
+  return (
+    <SectionCard title="Erase this student">
+      <VStack gap={3}>
+        <Text type="supporting" color="secondary">
+          {receipts
+            ? `Use when a guardian withdraws consent or asks for erasure. Deletes attendance, marks, batches, unpaid dues and the parent link, and hides the student from staff lists. ${kept} will be kept as payment records, with the student's and guardian's names.`
+            : 'Use when a guardian withdraws consent or asks for erasure. Deletes the student, attendance, marks and fees. There are no receipts.'}
+        </Text>
+        <HStack>
+          <Button label={receipts ? 'Erase student, keep receipts' : 'Delete student record'} variant="destructive" clickAction={erase} />
+        </HStack>
+      </VStack>
+    </SectionCard>
   );
 }
 
@@ -85,7 +120,6 @@ export function StudentDetail(props: {
   cardQr: string;
 }) {
   const {student: s, guardian: g, consent} = props;
-  const router = useRouter();
   const due = props.instalments.filter(i => i.status !== 'upcoming').reduce((t, i) => t + i.outstanding, 0);
   const instCols: TableColumn<Inst>[] = [
     {key: 'seq', header: '#', width: proportional(1)},
@@ -93,7 +127,7 @@ export function StudentDetail(props: {
     {key: 'amount', header: 'Amount', width: proportional(2), align: 'end', renderCell: r => formatINR(r.amount + r.lateFee) + (r.lateFee ? ' (incl. late fee)' : '')},
     {key: 'outstanding', header: 'Balance', width: proportional(2), align: 'end', renderCell: r => formatINR(r.outstanding)},
     {key: 'status', header: 'Status', width: proportional(2), renderCell: r => <Badge label={INST_BADGE[r.status].label} variant={INST_BADGE[r.status].variant} />},
-    {key: 'reminders', header: 'Reminders sent', width: proportional(2), renderCell: r => <Text type="supporting" color="secondary">{r.reminders || '–'}</Text>},
+    {key: 'reminders', header: 'Reminders prepared', width: proportional(2), renderCell: r => <Text type="supporting" color="secondary">{r.reminders || '–'}</Text>},
   ];
   const payCols: TableColumn<Pay>[] = [
     {key: 'receiptNo', header: 'Receipt', width: proportional(3), renderCell: r => <Link href={`/receipt/${r.receiptToken}`} target="_blank">{r.receiptNo}</Link>},
@@ -117,12 +151,12 @@ export function StudentDetail(props: {
         actions={
           <>
             <Button label="Parent page" href={props.parentUrl} target="_blank" />
-            {s.status === 'pending_consent' && <ActionButton label="Resend consent link" action="resend-consent" body={{studentId: s.id}} done={() => 'Consent link sent again'} />}
-            {due > 0 && consent.service_updates && <ActionButton label="Send fee reminder" action="remind" body={{studentId: s.id}} done={() => 'Reminder sent on WhatsApp (simulated)'} />}
+            {s.status === 'pending_consent' && <ActionButton label="Prepare consent link again" action="resend-consent" body={{studentId: s.id}} done={() => 'A new consent link is in the outbox (simulated, not sent)'} />}
+            {due > 0 && consent.service_updates && <ActionButton label="Prepare fee reminder" action="remind" body={{studentId: s.id}} done={() => 'Reminder is in the outbox (simulated, not sent)'} />}
           </>
         }
       />
-      {s.status === 'pending_consent' && <Banner status="warning" title="Waiting for guardian consent" description="The guardian got a WhatsApp link. Until they agree, the student cannot check in and no alerts go out." />}
+      {s.status === 'pending_consent' && <Banner status="warning" title="Waiting for guardian consent" description="The consent link is in the WhatsApp outbox. Messages are simulated, so give the guardian the link yourself. Until they agree, the student cannot check in and no messages are prepared." />}
 
       <Grid columns={{minWidth: 300, max: 3, repeat: 'fit'}} gap={4}>
         <SectionCard title="Guardian and consent">
@@ -170,22 +204,7 @@ export function StudentDetail(props: {
         <Table data={props.history} columns={histCols} idKey="id" density="compact" emptyState={<Text color="secondary">No consent recorded yet.</Text>} />
       </SectionCard>
 
-      {props.role === 'owner' && (
-        <SectionCard title="Erase this student">
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <Text type="supporting" color="secondary">Deletes the student, attendance, marks, fees and receipts. Use when a guardian withdraws consent or asks for erasure.</Text>
-            <Button
-              label="Delete student record"
-              variant="destructive"
-              clickAction={async () => {
-                if (!window.confirm(`Delete all records for ${s.name}? This cannot be undone.`)) return;
-                const res = await fetch('/api/staff/delete-student', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({studentId: s.id})});
-                if (res.ok) router.push('/app/students');
-              }}
-            />
-          </HStack>
-        </SectionCard>
-      )}
+      {props.role === 'owner' && <EraseStudent student={s} receipts={props.payments.length} />}
     </VStack>
   );
 }

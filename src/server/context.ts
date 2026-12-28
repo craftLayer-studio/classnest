@@ -1,9 +1,9 @@
 import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getDb } from "./db/client";
 import { BadRequest } from "./http";
 import { decodeSession, SESSION_COOKIE, type Session } from "./session";
-import type { Ctx, Role } from "./store/core";
+import { StoreError, type Ctx, type Role } from "./store/core";
 
 /** Base URL for QR codes and WhatsApp links: APP_URL, else the request origin. */
 export async function baseUrl(): Promise<string> {
@@ -28,6 +28,16 @@ export async function pageCtx(...roles: Role[]): Promise<Ctx & { name: string }>
   if (!s) redirect("/login");
   if (roles.length && !roles.includes(s.role)) redirect("/app/attendance");
   return { ...(await toCtx(s)), name: s.name };
+}
+
+/** For staff pages: the "not found" page when a record is missing, erased or outside this person's scope. */
+export async function orNotFound<T>(load: Promise<T>): Promise<T> {
+  try {
+    return await load;
+  } catch (err) {
+    if (err instanceof StoreError && (err.status === 403 || err.status === 404)) notFound();
+    throw err;
+  }
 }
 
 /** For staff API routes: the session context, or 401. Role checks happen in the store. */

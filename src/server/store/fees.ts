@@ -23,7 +23,7 @@ import { guardians, instalments, orgs, payments, students } from "../db/schema";
 import { guardianConsent, guardianConsentMap } from "./consent";
 import { newId, newToken, requireRole, StoreError, type Ctx, type Q } from "./core";
 import { getOrg } from "./org";
-import { getStudentRecord } from "./students";
+import { getStudentRecord, notErased } from "./students";
 
 type InstalmentRow = typeof instalments.$inferSelect;
 
@@ -41,6 +41,12 @@ export function toInstalment(r: InstalmentRow): Instalment {
 
 async function studentInstalments(q: Q, orgId: string, studentId: string) {
   return q.select().from(instalments).where(and(eq(instalments.orgId, orgId), eq(instalments.studentId, studentId))).orderBy(instalments.dueDate, instalments.seq);
+}
+
+/** Instalments of students who are not erased: the dues staff still follow up. */
+export async function currentInstalments(q: Q, orgId: string) {
+  const rows = await q.select({ i: instalments }).from(instalments).innerJoin(students, eq(students.id, instalments.studentId)).where(and(eq(instalments.orgId, orgId), notErased));
+  return rows.map((r) => r.i);
 }
 
 /**
@@ -105,7 +111,7 @@ export async function defaulterList(ctx: Ctx) {
   requireRole(ctx, "owner", "staff");
   const org = await getOrg(ctx.db, ctx.orgId);
   const today = istDateKey(ctx.now);
-  const rows = await ctx.db.select().from(instalments).where(eq(instalments.orgId, ctx.orgId));
+  const rows = await currentInstalments(ctx.db, ctx.orgId);
   const byStudent = new Map<string, Instalment[]>();
   for (const r of rows) byStudent.set(r.studentId, [...(byStudent.get(r.studentId) ?? []), toInstalment(r)]);
   const list = defaulters([...byStudent.entries()].map(([studentId, ins]) => ({ studentId, instalments: ins })), today, org.graceDays);
@@ -218,7 +224,7 @@ export async function feeOverview(ctx: Ctx) {
     .select({ i: instalments, name: students.name })
     .from(instalments)
     .innerJoin(students, eq(students.id, instalments.studentId))
-    .where(eq(instalments.orgId, ctx.orgId))
+    .where(and(eq(instalments.orgId, ctx.orgId), notErased))
     .orderBy(instalments.dueDate);
   const recent = await ctx.db
     .select({ p: payments, name: students.name })

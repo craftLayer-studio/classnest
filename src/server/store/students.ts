@@ -1,8 +1,14 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne } from "drizzle-orm";
 import { isDateKey, istDateKey, normalizeIndianPhone, planInstalments, type DateKey, type Paise } from "@/domain";
-import { attendance, batches, courses, enrolments, guardians, instalments, payments, students } from "../db/schema";
+import { attendance, batches, consentRequests, courses, enquiries, enrolments, guardians, instalments, marks, payments, students } from "../db/schema";
 import { guardianConsent, guardianConsentMap, sendConsentRequest } from "./consent";
 import { newCardCode, newId, newToken, notFound, requireRole, StoreError, type Ctx, type Q } from "./core";
+
+/**
+ * Filter for every staff list. A student who was erased but has receipts keeps a row, because the receipts
+ * need it. That row has the status "left", which nothing else sets today.
+ */
+export const notErased = ne(students.status, "left");
 
 export interface AdmitInput {
   name: string;
@@ -82,11 +88,12 @@ export async function admitStudent(ctx: Ctx, input: AdmitInput, q: Q = ctx.db) {
 }
 
 export async function listStudents(ctx: Ctx) {
+  requireRole(ctx, "owner", "staff");
   const rows = await ctx.db
     .select({ s: students, guardianName: guardians.name, guardianPhone: guardians.phone })
     .from(students)
     .innerJoin(guardians, eq(guardians.id, students.guardianId))
-    .where(eq(students.orgId, ctx.orgId))
+    .where(and(eq(students.orgId, ctx.orgId), notErased))
     .orderBy(students.name);
   const enr = await ctx.db
     .select({ studentId: enrolments.studentId, batchName: batches.name })
@@ -108,11 +115,12 @@ export async function getStudentRecord(q: Q, orgId: string, studentId: string) {
     .select({ s: students, g: guardians })
     .from(students)
     .innerJoin(guardians, eq(guardians.id, students.guardianId))
-    .where(and(eq(students.id, studentId), eq(students.orgId, orgId)));
+    .where(and(eq(students.id, studentId), eq(students.orgId, orgId), notErased));
   return row ?? notFound("Student");
 }
 
 export async function studentDetail(ctx: Ctx, studentId: string) {
+  requireRole(ctx, "owner", "staff");
   const { s, g } = await getStudentRecord(ctx.db, ctx.orgId, studentId);
   const [bs, ins, pays, att, consent] = await Promise.all([
     ctx.db.select({ id: batches.id, name: batches.name }).from(enrolments).innerJoin(batches, eq(batches.id, enrolments.batchId)).where(and(eq(enrolments.studentId, studentId), eq(enrolments.orgId, ctx.orgId))),
@@ -124,12 +132,35 @@ export async function studentDetail(ctx: Ctx, studentId: string) {
   return { student: s, guardian: g, batches: bs, instalments: ins, payments: pays, attendance: att, consent };
 }
 
-/** Right to erasure: delete the student's record and everything keyed to it. Owner only. */
+/**
+ * Right to erasure. Owner only. Without payments the student and everything keyed to it are deleted.
+ * With payments the student row must stay: `payments` and the receipt page hang on it, and deleting the row
+ * would delete the payments too (cascade). Then only the receipt data survives (payments, the instalments
+ * they paid, student name and class, guardian name) and the student is hidden from staff and parents.
+ */
 export async function deleteStudent(ctx: Ctx, studentId: string) {
   requireRole(ctx, "owner");
-  await getStudentRecord(ctx.db, ctx.orgId, studentId);
-  await ctx.db.delete(students).where(and(eq(students.id, studentId), eq(students.orgId, ctx.orgId)));
-  return { deleted: true };
+  return ctx.db.transaction(async (tx) => {
+    const own = and(eq(students.id, studentId), eq(students.orgId, ctx.orgId));
+    // The lock makes a payment that is being recorded right now finish first, so it is counted below.
+    await tx.select({ id: students.id }).from(students).where(own).for("update");
+    await getStudentRecord(tx, ctx.orgId, studentId);
+    await tx
+      .update(enquiries)
+      .set({ guardianName: "Erased", studentName: "Erased", phone: "", note: "", studentId: null, updatedAt: new Date(ctx.now) })
+      .where(and(eq(enquiries.orgId, ctx.orgId), eq(enquiries.studentId, studentId)));
+    const [{ receipts }] = await tx.select({ receipts: count() }).from(payments).where(and(eq(payments.orgId, ctx.orgId), eq(payments.studentId, studentId)));
+    if (receipts === 0) {
+      await tx.delete(students).where(own);
+      return { receiptsKept: 0 };
+    }
+    for (const table of [attendance, marks, enrolments, consentRequests]) {
+      await tx.delete(table).where(and(eq(table.orgId, ctx.orgId), eq(table.studentId, studentId)));
+    }
+    await tx.delete(instalments).where(and(eq(instalments.orgId, ctx.orgId), eq(instalments.studentId, studentId), eq(instalments.paidPaise, 0)));
+    await tx.update(students).set({ status: "left", cardToken: newCardCode(), parentToken: newToken() }).where(own);
+    return { receiptsKept: receipts };
+  });
 }
 
 export async function resendConsent(ctx: Ctx, studentId: string) {

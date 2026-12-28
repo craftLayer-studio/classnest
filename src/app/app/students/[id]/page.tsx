@@ -1,5 +1,5 @@
 import { instalmentStatus, istDateKey, outstanding } from "@/domain";
-import { pageCtx } from "@/server/context";
+import { orNotFound, pageCtx } from "@/server/context";
 import { qrDataUrl } from "@/server/qr";
 import { consentHistory, getOrg, studentDetail } from "@/server/store";
 import { toInstalment } from "@/server/store/fees";
@@ -10,7 +10,7 @@ export const metadata = { title: "Student" };
 export default async function StudentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await pageCtx("owner", "staff");
-  const d = await studentDetail(ctx, id);
+  const d = await orNotFound(studentDetail(ctx, id));
   const org = await getOrg(ctx.db, ctx.orgId);
   const history = await consentHistory(ctx.db, ctx.orgId, d.guardian.id);
   const today = istDateKey(ctx.now);
